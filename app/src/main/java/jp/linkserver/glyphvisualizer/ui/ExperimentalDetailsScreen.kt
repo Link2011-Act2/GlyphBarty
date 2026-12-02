@@ -191,6 +191,7 @@ internal fun ExperimentalDetailsScreenContent(
     onOpenSettings: () -> Unit,
     onOpenLatency: () -> Unit,
     onBack: () -> Unit,
+    matrixTrackTitleControls: MatrixTrackTitleControls? = null,
     updateNotification: @Composable () -> Unit = {}
 ) {
     val displayFont = if (nothingStyleEnabled) NTypeFontFamily else FontFamily.SansSerif
@@ -513,6 +514,7 @@ internal fun ExperimentalDetailsScreenContent(
                                 isMatrixDevice = isMatrixDevice,
                                 glyphRenderMode = glyphRenderMode,
                                 nothingStyleEnabled = nothingStyleEnabled,
+                                matrixTrackTitleControls = matrixTrackTitleControls,
                                 onOpenLatency = onOpenLatency,
                                 onReverseDirectionChanged = onReverseDirectionChanged,
                                 onBinaryModeChanged = onBinaryModeChanged,
@@ -1226,6 +1228,7 @@ private fun ExperimentalDetailsSystemTab(
     isMatrixDevice: Boolean,
     glyphRenderMode: GlyphPatternRenderMode?,
     nothingStyleEnabled: Boolean,
+    matrixTrackTitleControls: MatrixTrackTitleControls?,
     onOpenLatency: () -> Unit,
     onReverseDirectionChanged: (Boolean) -> Unit,
     onBinaryModeChanged: (Boolean) -> Unit,
@@ -1355,6 +1358,15 @@ private fun ExperimentalDetailsSystemTab(
             text = stringResource(R.string.experimental_details_glyph_section)
         )
         SettingsGroup {
+            if (matrixTrackTitleControls != null) {
+                item("settings_matrix_track_title_enabled") {
+                    MatrixTrackTitleSettingsEntry(
+                        enabled = matrixTrackTitleControls.enabled,
+                        onEnabledChange = matrixTrackTitleControls.onEnabledChange,
+                        onClick = matrixTrackTitleControls.onOpenSettings
+                    )
+                }
+            }
             toggles.forEach { toggle ->
                 item(toggle.key) {
                     SettingsSwitchItem(

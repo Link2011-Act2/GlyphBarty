@@ -17,6 +17,12 @@ import jp.linkserver.pyrite.settings.SettingsMasterSwitch
 import jp.linkserver.pyrite.settings.SettingsSplitSwitchItem
 import jp.linkserver.pyrite.settings.SettingsSwitchItem
 
+internal data class MatrixTrackTitleControls(
+    val enabled: Boolean,
+    val onEnabledChange: (Boolean) -> Unit,
+    val onOpenSettings: () -> Unit
+)
+
 @Composable
 internal fun MatrixTrackTitleSettingsEntry(
     enabled: Boolean,

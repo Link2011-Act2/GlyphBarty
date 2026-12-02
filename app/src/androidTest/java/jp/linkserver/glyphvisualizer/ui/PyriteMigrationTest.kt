@@ -123,19 +123,15 @@ class PyriteMigrationTest {
 internal fun FixtureSettings(
     nothing: Boolean, automatic: Boolean, onAutomatic: (Boolean) -> Unit, onAbout: () -> Unit,
     matrixSupported: Boolean = false,
-    matrixTrackTitleEnabled: Boolean = false,
-    matrixTrackArtistEnabled: Boolean = false,
-    onMatrixTrackTitleEnabledChanged: (Boolean) -> Unit = {},
-    onMatrixTrackArtistEnabledChanged: (Boolean) -> Unit = {},
+    experimentalMainUiEnabled: Boolean = true,
 ) {
     SettingsScreen(
         uiDeviceProfile = if (matrixSupported) jp.linkserver.glyphvisualizer.glyph.GlyphDeviceProfile.PHONE3_MATRIX
             else jp.linkserver.glyphvisualizer.glyph.GlyphDeviceProfile.PHONE1,
         matrixSupported = matrixSupported,
-        matrixTrackTitleEnabled = matrixTrackTitleEnabled,
-        matrixTrackArtistEnabled = matrixTrackArtistEnabled,
-        onMatrixTrackTitleEnabledChanged = onMatrixTrackTitleEnabledChanged,
-        onMatrixTrackArtistEnabledChanged = onMatrixTrackArtistEnabledChanged,
+        matrixTrackTitleEnabled = false,
+        onMatrixTrackTitleEnabledChanged = {},
+        onOpenTrackTitleSettings = {},
         onBack = {},
         onAbout = onAbout,
         onExperimentalFeatures = {},
@@ -165,7 +161,7 @@ internal fun FixtureSettings(
         showAutoEnablePhone1GlyphDebugOnStart = false,
         autoEnablePhone1GlyphDebugOnStart = true,
         onAutoEnablePhone1GlyphDebugOnStartChanged = {},
-        experimentalMainUiEnabled = true,
+        experimentalMainUiEnabled = experimentalMainUiEnabled,
         onExperimentalMainUiEnabledChanged = {},
         detailedHomeEnabled = false,
         onDetailedHomeEnabledChanged = {},

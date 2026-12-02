@@ -100,9 +100,18 @@ class PyriteDetailsTest {
 }
 
 @Composable
-private fun DetailsFixture(nothing: Boolean, tab: ExperimentalDetailsTab, state: CaptureUiState,
-    onSensitivity: (Float) -> Unit, onReverse: (Boolean) -> Unit,
-    onStart: () -> Unit, onReset: () -> Unit, onImport: () -> Unit, onExport: () -> Unit) {
+internal fun DetailsFixture(
+    nothing: Boolean,
+    tab: ExperimentalDetailsTab,
+    state: CaptureUiState = CaptureUiState(),
+    onSensitivity: (Float) -> Unit = {},
+    onReverse: (Boolean) -> Unit = {},
+    onStart: () -> Unit = {},
+    onReset: () -> Unit = {},
+    onImport: () -> Unit = {},
+    onExport: () -> Unit = {},
+    matrixTrackTitleControls: MatrixTrackTitleControls? = null,
+) {
     ExperimentalDetailsScreenContent(
         heroTitle = "Test device\nOffline fixture",
         statusText = "Idle",
@@ -181,5 +190,6 @@ private fun DetailsFixture(nothing: Boolean, tab: ExperimentalDetailsTab, state:
         onOpenSettings = {},
         onOpenLatency = {},
         onBack = {},
+        matrixTrackTitleControls = matrixTrackTitleControls,
     )
 }

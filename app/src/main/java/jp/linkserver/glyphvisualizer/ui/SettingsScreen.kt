@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -91,8 +90,7 @@ fun SettingsScreen(
     matrixSupported: Boolean,
     matrixTrackTitleEnabled: Boolean,
     onMatrixTrackTitleEnabledChanged: (Boolean) -> Unit,
-    matrixTrackArtistEnabled: Boolean,
-    onMatrixTrackArtistEnabledChanged: (Boolean) -> Unit,
+    onOpenTrackTitleSettings: () -> Unit,
     onBack: () -> Unit,
     onAbout: () -> Unit,
     onExperimentalFeatures: () -> Unit,
@@ -129,18 +127,7 @@ fun SettingsScreen(
     nothingStyleEnabled: Boolean,
     onNothingStyleEnabledChanged: (Boolean) -> Unit
 ) {
-    var showTrackTitleSettings by rememberSaveable { mutableStateOf(false) }
-    if (matrixSupported && showTrackTitleSettings) {
-        BackHandler { showTrackTitleSettings = false }
-        MatrixTrackTitleSettingsScreen(
-            enabled = matrixTrackTitleEnabled,
-            showArtist = matrixTrackArtistEnabled,
-            onEnabledChange = onMatrixTrackTitleEnabledChanged,
-            onShowArtistChange = onMatrixTrackArtistEnabledChanged,
-            onBack = { showTrackTitleSettings = false }
-        )
-        return
-    }
+    val showTrackTitleEntry = matrixSupported && !experimentalMainUiEnabled
     val context = LocalContext.current
     val openFailedText = stringResource(R.string.about_language_open_failed)
     val nothingLabel = stringResource(R.string.settings_ui_mode_nothing)
@@ -406,12 +393,12 @@ fun SettingsScreen(
                         onCheckedChange = onSyncWithNothingOsGlyphSettingEnabledChanged
                     )
                 }
-                if (matrixSupported) {
+                if (showTrackTitleEntry) {
                     item("settings_matrix_track_title_enabled") {
                         MatrixTrackTitleSettingsEntry(
                             enabled = matrixTrackTitleEnabled,
                             onEnabledChange = onMatrixTrackTitleEnabledChanged,
-                            onClick = { showTrackTitleSettings = true }
+                            onClick = onOpenTrackTitleSettings
                         )
                     }
                 }

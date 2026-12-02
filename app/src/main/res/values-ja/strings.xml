@@ -529,9 +529,9 @@
     <string name="experimental_p4a_as_p4b_turn_off_failed">エミュレーションGlyphを消灯できませんでした: %1$s</string>
     <string name="experimental_p4a_as_p4b_not_ready">Phone (4b)点灯テストのセッションはまだ準備できていません。</string>
     <string name="experimental_p4a_as_p4b_send_failed">エミュレーションフレームを送信できませんでした: %1$s</string>
-    <string name="open_reel_permission_title">通知アクセスが必要です</string>
+    <string name="notification_access_required_title">通知アクセスが必要です</string>
     <string name="open_reel_permission_message">Matrix Open Reelは、曲の再生位置に合わせてテープの位置を動かすためにMediaSessionの再生位置を使用します。通知アクセスを許可してください。許可されなかった場合は、前のGlyphパターンのままにします。</string>
-    <string name="open_reel_permission_confirm">設定を開く</string>
+    <string name="notification_access_open_settings">設定を開く</string>
     <string name="open_reel_permission_cancel">キャンセル</string>
     <string name="open_reel_permission_denied">通知アクセスが許可されなかったため、前のGlyphパターンのままにしました。</string>
     <string name="latency_saved_presets_title">保存済みプリセット</string>
@@ -606,7 +606,8 @@
     <string name="spectrum_label_bands">%1$d バンド</string>
     <string name="spectrum_label_treble">高域</string>
     <string name="settings_matrix_track_title_enabled">曲名スクロール表示</string>
-    <string name="settings_matrix_track_title_enabled_description">曲の切り替え時にGlyph Matrixで曲名をスクロールします。通知へのアクセス権限が必要です。</string>
+    <string name="settings_matrix_track_title_enabled_description">曲の切り替え時にGlyph Matrixに曲名を表示します</string>
+    <string name="settings_matrix_track_title_permission_message">曲名を表示するには、通知へのアクセスを許可してください。</string>
     <string name="settings_matrix_track_artist_enabled">アーティスト名も表示する</string>
     <string name="settings_matrix_track_artist_enabled_description">曲名に続けてアーティスト名を表示します。</string>
     <string name="glyph_inspector_track_title_enabled">このプレビューで曲名を表示</string>

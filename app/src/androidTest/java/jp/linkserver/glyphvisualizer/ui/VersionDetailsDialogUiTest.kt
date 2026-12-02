@@ -54,7 +54,7 @@ class VersionDetailsDialogUiTest {
         return compose.activity.createConfigurationContext(config).getString(id)
     }
 
-    private fun personalityText(language: String) = "#${TrickuildMetadata.PERSONALITY_NUMBER} · " +
+    private fun personalityText(language: String) =
         localizedText(language, VersionPersonality.fromNumber(TrickuildMetadata.PERSONALITY_NUMBER).nameResource)
 
     @Composable private fun Localized(language: String, content: @Composable () -> Unit) {
@@ -78,12 +78,18 @@ class VersionDetailsDialogUiTest {
             }
         }
         compose.onNodeWithTag("version_details_version").assertTextEquals(BuildConfig.VERSION_NAME)
-        compose.onNodeWithTag("version_details_code").assertTextEquals(BuildConfig.VERSION_CODE.toString())
-        compose.onNodeWithTag("version_details_build").performScrollTo().assertTextEquals(TrickuildMetadata.BUILD_NUMBER)
         compose.onNodeWithTag("version_details_codename").performScrollTo().assertTextEquals(TrickuildMetadata.CODE_NAME)
-        compose.onNodeWithTag("version_details_roll").assertDoesNotExist()
         compose.onNodeWithTag("version_details_personality").performScrollTo().assertTextEquals(personalityText(language))
-        compose.onNodeWithTag("version_details_seed").performScrollTo().assertTextContains(TrickuildMetadata.PERSONALITY_SEED, substring = true)
+        val codename = compose.onNodeWithTag("version_details_codename").getUnclippedBoundsInRoot()
+        val personality = compose.onNodeWithTag("version_details_personality").getUnclippedBoundsInRoot()
+        assertTrue(compose.onNodeWithTag("version_details_version").getUnclippedBoundsInRoot().bottom <= codename.top)
+        assertTrue(codename.right <= personality.left && personality.top < codename.bottom)
+        assertTrue(codename.bottom <= compose.onNodeWithTag("version_details_code").getUnclippedBoundsInRoot().top)
+        compose.onNodeWithTag("version_details_code").performScrollTo().assertTextEquals(BuildConfig.VERSION_CODE.toString())
+        compose.onNodeWithTag("version_details_build").performScrollTo().assertTextEquals(TrickuildMetadata.BUILD_NUMBER)
+        compose.onNodeWithText(localizedText(language, R.string.about_version_details_personality)).assertDoesNotExist()
+        compose.onNodeWithText("#${TrickuildMetadata.PERSONALITY_NUMBER}", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("version_details_seed").assertDoesNotExist()
         assertVisualHierarchy()
         compose.onNodeWithTag("version_details_version").performScrollTo()
         saveScreenshot("${if (nothing) "nothing" else "material"}-${if (dark) "dark" else "light"}-$language")
@@ -98,6 +104,7 @@ class VersionDetailsDialogUiTest {
 
     private fun verifySmallDialog(nothing: Boolean, dark: Boolean, language: String) {
         val longBuild = "${TrickuildMetadata.CODE_NAME}-d2.2.0-" + "0123456789abcdef".repeat(12)
+        val longCodename = "LongCodename".repeat(3)
         compose.setContent {
             val parentComposition = rememberCompositionContext()
             // Dialog derives its separate window from LocalView, not LocalContext.
@@ -115,7 +122,8 @@ class VersionDetailsDialogUiTest {
                         GlyphBartyTheme(nothingStyle = nothing, darkTheme = dark, dynamicColor = false) {
                             var visible by remember { mutableStateOf(true) }
                             if (visible) VersionDetailsDialog(onDismissRequest = { visible = false },
-                                modifier = Modifier.width(280.dp).heightIn(max = 420.dp), buildNumber = longBuild)
+                                modifier = Modifier.width(280.dp).heightIn(max = 420.dp),
+                                buildNumber = longBuild, codename = longCodename)
                         }
                     }
                 }
@@ -124,11 +132,13 @@ class VersionDetailsDialogUiTest {
         val prefix = "small-${if (nothing) "nothing" else "material"}-${if (dark) "dark" else "light"}-$language"
         saveScreenshot("$prefix-top")
         assertFullWrappedText("version_details_version", BuildConfig.VERSION_NAME)
-        assertFullWrappedText("version_details_build", longBuild)
-        compose.onNodeWithTag("version_details_codename").performScrollTo().assertTextEquals(TrickuildMetadata.CODE_NAME)
+        assertFullWrappedText("version_details_codename", longCodename)
         compose.onNodeWithTag("version_details_personality").performScrollTo().assertTextEquals(personalityText(language))
+        val codename = compose.onNodeWithTag("version_details_codename").getUnclippedBoundsInRoot()
+        val personality = compose.onNodeWithTag("version_details_personality").getUnclippedBoundsInRoot()
+        assertTrue(codename.bottom <= personality.top)
         assertVisualHierarchy()
-        compose.onNodeWithTag("version_details_seed").performScrollTo().assertIsDisplayed()
+        assertFullWrappedText("version_details_build", longBuild)
         saveScreenshot("$prefix-bottom")
         compose.onNodeWithText(localizedText(language, android.R.string.ok)).assertIsDisplayed().performClick()
         compose.onNodeWithTag("version_details_dialog").assertDoesNotExist()
@@ -143,12 +153,9 @@ class VersionDetailsDialogUiTest {
     private fun assertVisualHierarchy() {
         val codename = textLayout("version_details_codename")
         val personality = textLayout("version_details_personality")
-        val seed = textLayout("version_details_seed")
         val version = textLayout("version_details_version")
         assertTrue(codename.layoutInput.style.fontSize.value > personality.layoutInput.style.fontSize.value)
-        assertTrue(version.layoutInput.style.fontSize.value > personality.layoutInput.style.fontSize.value)
-        assertTrue(personality.layoutInput.style.fontSize.value > seed.layoutInput.style.fontSize.value)
-        assertEquals("Personality number and name should share one line", 1, personality.lineCount)
+        assertEquals(version.layoutInput.style.fontSize, codename.layoutInput.style.fontSize)
         assertFalse("Personality line must remain complete", personality.hasVisualOverflow)
         assertFalse("Codename must remain complete", codename.hasVisualOverflow)
     }

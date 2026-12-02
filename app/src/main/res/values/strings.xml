@@ -529,9 +529,9 @@
     <string name="experimental_p4a_as_p4b_turn_off_failed">Could not turn off the emulated Glyphs: %1$s</string>
     <string name="experimental_p4a_as_p4b_not_ready">The Phone (4b) test session is not ready yet.</string>
     <string name="experimental_p4a_as_p4b_send_failed">Could not send the emulated frame: %1$s</string>
-    <string name="open_reel_permission_title">Notification access required</string>
+    <string name="notification_access_required_title">Notification access required</string>
     <string name="open_reel_permission_message">Matrix Open Reel uses MediaSession playback position to move the tape with the current song. Please allow notification access. If permission is not granted, the previous Glyph pattern will stay selected.</string>
-    <string name="open_reel_permission_confirm">Open settings</string>
+    <string name="notification_access_open_settings">Open settings</string>
     <string name="open_reel_permission_cancel">Cancel</string>
     <string name="open_reel_permission_denied">Notification access was not granted. Keeping the previous Glyph pattern.</string>
     <string name="latency_saved_presets_title">Saved presets</string>
@@ -606,7 +606,8 @@
     <string name="spectrum_label_bands">%1$d bands</string>
     <string name="spectrum_label_treble">Treble</string>
     <string name="settings_matrix_track_title_enabled">Scroll track title</string>
-    <string name="settings_matrix_track_title_enabled_description">Scroll the new track title on Glyph Matrix. Requires notification access.</string>
+    <string name="settings_matrix_track_title_enabled_description">Show the track title on Glyph Matrix when the track changes</string>
+    <string name="settings_matrix_track_title_permission_message">Allow notification access to display track titles.</string>
     <string name="settings_matrix_track_artist_enabled">Also show artist name</string>
     <string name="settings_matrix_track_artist_enabled_description">Include the artist after the track title.</string>
     <string name="glyph_inspector_track_title_enabled">Show track titles in this preview</string>

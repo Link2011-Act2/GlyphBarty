@@ -111,6 +111,8 @@ import jp.linkserver.glyphvisualizer.ui.DirectNativeMeterStats
 import jp.linkserver.glyphvisualizer.ui.DirectNativeSpectrumMeterCanvas
 import jp.linkserver.glyphvisualizer.ui.DirectNativeSpectrumMeterBar
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsScreenContent
+import jp.linkserver.glyphvisualizer.ui.MatrixTrackTitleControls
+import jp.linkserver.glyphvisualizer.ui.MatrixTrackTitleSettingsScreen
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsSummary
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsTab
 import jp.linkserver.glyphvisualizer.ui.ExperimentalMainScreenContent
@@ -198,6 +200,8 @@ internal fun GlyphVisualizerApp(
     val repositoryUrl = stringResource(R.string.about_support_site_url)
     val showPhone1GlyphDebugControls =
         Phone1GlyphDebugHelper.isAvailable(deviceProfile)
+    val matrixSupported = actualDeviceProfile == GlyphDeviceProfile.PHONE3_MATRIX ||
+        actualDeviceProfile == GlyphDeviceProfile.PHONE4A_PRO_MATRIX
     val effectiveNativeMeterViewEnabled =
         NATIVE_METER_VIEW_ALWAYS_ENABLED || nativeMeterViewEnabled
     val intDevBuild = rememberSaveable { isIntDevBuild() }
@@ -205,6 +209,7 @@ internal fun GlyphVisualizerApp(
         mutableStateOf(if (initialSetupPending) Screen.WELCOME else Screen.MAIN)
     }
     var settingsReturnScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+    var trackTitleSettingsReturnScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var updateReturnScreen by rememberSaveable { mutableStateOf(Screen.MAIN) }
     var selectedDetailsTab by rememberSaveable { mutableStateOf(ExperimentalDetailsTab.LIVE) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -223,6 +228,10 @@ internal fun GlyphVisualizerApp(
     }.collectAsState()
     val updateScope=rememberCoroutineScope()
     var showUpdatePrompt by rememberSaveable { mutableStateOf(false) }
+    fun openTrackTitleSettings(origin: Screen) {
+        trackTitleSettingsReturnScreen = origin
+        screen = Screen.MATRIX_TRACK_TITLE_SETTINGS
+    }
     fun openUpdateFrom(origin: Screen) {
         if (origin != Screen.UPDATE) updateReturnScreen = origin
         showUpdatePrompt = false
@@ -243,6 +252,7 @@ internal fun GlyphVisualizerApp(
             screen == Screen.ABOUT -> screen = Screen.SETTINGS
             screen == Screen.GLYPH_INSPECTOR -> screen = Screen.EXPERIMENTAL
             screen == Screen.EXPERIMENTAL -> screen = Screen.SETTINGS
+            screen == Screen.MATRIX_TRACK_TITLE_SETTINGS -> screen = trackTitleSettingsReturnScreen
             screen == Screen.SETTINGS -> screen = settingsReturnScreen
             screen == Screen.LATENCY && experimentalMainUiEnabled -> {
                 screen = if (detailedHomeEnabled) Screen.MAIN else Screen.DETAILS
@@ -495,6 +505,15 @@ internal fun GlyphVisualizerApp(
                             detailedHomeEnabled,
                         initialExperimentalDetailsTab = selectedDetailsTab,
                         onExperimentalDetailsTabChanged = { selectedDetailsTab = it },
+                        matrixTrackTitleControls = if (matrixSupported) {
+                            MatrixTrackTitleControls(
+                                enabled = matrixTrackTitleEnabled,
+                                onEnabledChange = onMatrixTrackTitleEnabledChanged,
+                                onOpenSettings = { openTrackTitleSettings(targetScreen) }
+                            )
+                        } else {
+                            null
+                        },
                         updateNotification = {
                             jp.linkserver.glyphvisualizer.ui.GlyphUpdateNotificationIcon(
                                 updateState, nothingStyleEnabled, { openUpdatePromptFrom(targetScreen) })
@@ -543,12 +562,10 @@ internal fun GlyphVisualizerApp(
                     )
                     Screen.SETTINGS -> SettingsScreen(
                         uiDeviceProfile = deviceProfile,
-                        matrixSupported = actualDeviceProfile == GlyphDeviceProfile.PHONE3_MATRIX ||
-                            actualDeviceProfile == GlyphDeviceProfile.PHONE4A_PRO_MATRIX,
+                        matrixSupported = matrixSupported,
                         matrixTrackTitleEnabled = matrixTrackTitleEnabled,
                         onMatrixTrackTitleEnabledChanged = onMatrixTrackTitleEnabledChanged,
-                        matrixTrackArtistEnabled = matrixTrackArtistEnabled,
-                        onMatrixTrackArtistEnabledChanged = onMatrixTrackArtistEnabledChanged,
+                        onOpenTrackTitleSettings = { openTrackTitleSettings(Screen.SETTINGS) },
 
                         onBack = { screen = settingsReturnScreen },
                         onAbout = { screen = Screen.ABOUT },
@@ -625,6 +642,13 @@ internal fun GlyphVisualizerApp(
                     Screen.OSS -> OssLicensesScreen(
                         nothingStyleEnabled = nothingStyleEnabled,
                         onBack = { screen = Screen.ABOUT }
+                    )
+                    Screen.MATRIX_TRACK_TITLE_SETTINGS -> MatrixTrackTitleSettingsScreen(
+                        enabled = matrixTrackTitleEnabled,
+                        showArtist = matrixTrackArtistEnabled,
+                        onEnabledChange = onMatrixTrackTitleEnabledChanged,
+                        onShowArtistChange = onMatrixTrackArtistEnabledChanged,
+                        onBack = { screen = trackTitleSettingsReturnScreen }
                     )
                 }
             }

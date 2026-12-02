@@ -197,7 +197,8 @@ internal enum class Screen {
     GLYPH_INSPECTOR,
     ABOUT,
     UPDATE,
-    OSS
+    OSS,
+    MATRIX_TRACK_TITLE_SETTINGS
 }
 
 internal enum class WelcomeStep {
@@ -217,6 +218,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val STATE_PENDING_MEDIA_PLAYBACK_PERMISSION =
             "pending_media_playback_permission"
+        private const val STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION =
+            "pending_matrix_track_title_permission"
         private const val STATE_PENDING_OPEN_REEL_PERMISSION =
             "pending_open_reel_permission"
         private const val STATE_PENDING_OPEN_REEL_SETTINGS_LAUNCHED =
@@ -258,6 +261,7 @@ class MainActivity : ComponentActivity() {
     private var pendingStartMode: CaptureMode? = null
     private var pendingExportContent: String? = null
     private var pendingMediaPlaybackOnlyPermissionRequest = false
+    private var pendingMatrixTrackTitlePermissionRequest = false
     private var pendingOpenReelPermissionRequest = false
     private var pendingOpenReelPermissionSettingsLaunched = false
     private var pendingOpenReelGlyphMode: String? = null
@@ -389,6 +393,9 @@ class MainActivity : ComponentActivity() {
             STATE_PENDING_MEDIA_PLAYBACK_PERMISSION,
             false
         ) ?: false
+        pendingMatrixTrackTitlePermissionRequest = savedInstanceState?.getBoolean(
+            STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION
+        ) ?: false
         pendingOpenReelPermissionRequest = savedInstanceState?.getBoolean(
             STATE_PENDING_OPEN_REEL_PERMISSION,
             false
@@ -460,6 +467,7 @@ class MainActivity : ComponentActivity() {
 
     private fun installContent(initialSetupPending: Boolean) {
         setContent {
+            var showMatrixTrackTitlePermissionDialog by rememberSaveable { mutableStateOf(false) }
             val uiState = CaptureUiStore.state
             val effectiveDeviceProfile = GlyphDeviceCatalog.effectiveUiProfile(
                 actualProfile = deviceProfile,
@@ -650,7 +658,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onMatrixTrackTitleEnabledChanged = { enabled ->
-                                mainCoordinator.updatePushAndPersist { it.copy(matrixTrackTitleEnabled = enabled) }
+                                if (enabled && !MediaSessionPlaybackGate.hasNotificationAccess(this)) {
+                                    showMatrixTrackTitlePermissionDialog = true
+                                } else {
+                                    applyMatrixTrackTitleEnabled(enabled)
+                                }
                             },
                             onMatrixTrackArtistEnabledChanged = { enabled ->
                                 mainCoordinator.updatePushAndPersist { it.copy(matrixTrackArtistEnabled = enabled) }
@@ -864,6 +876,26 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+                if (showMatrixTrackTitlePermissionDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showMatrixTrackTitlePermissionDialog = false },
+                        title = { Text(stringResource(R.string.notification_access_required_title)) },
+                        text = { Text(stringResource(R.string.settings_matrix_track_title_permission_message)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showMatrixTrackTitlePermissionDialog = false
+                                requestMatrixTrackTitleNotificationAccess()
+                            }) {
+                                Text(stringResource(R.string.notification_access_open_settings))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showMatrixTrackTitlePermissionDialog = false }) {
+                                Text(stringResource(R.string.dialog_cancel))
+                            }
+                        }
+                    )
+                }
                 if (showOpenReelPermissionDialog) {
                     AlertDialog(
                         onDismissRequest = {
@@ -871,7 +903,7 @@ class MainActivity : ComponentActivity() {
                             pendingOpenReelGlyphMode = null
                         },
                         title = {
-                            Text(stringResource(R.string.open_reel_permission_title))
+                            Text(stringResource(R.string.notification_access_required_title))
                         },
                         text = {
                             Text(stringResource(R.string.open_reel_permission_message))
@@ -905,7 +937,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             ) {
-                                Text(stringResource(R.string.open_reel_permission_confirm))
+                                Text(stringResource(R.string.notification_access_open_settings))
                             }
                         },
                         dismissButton = {
@@ -1120,6 +1152,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pendingMatrixTrackTitlePermissionRequest) {
+            pendingMatrixTrackTitlePermissionRequest = false
+            if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
+                applyMatrixTrackTitleEnabled(true)
+            }
+        }
         if (pendingOpenReelPermissionRequest) {
             finishPendingOpenReelPermissionRequest()
         }
@@ -1138,6 +1176,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(
+            STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION,
+            pendingMatrixTrackTitlePermissionRequest
+        )
         outState.putBoolean(
             STATE_PENDING_MEDIA_PLAYBACK_PERMISSION,
             pendingMediaPlaybackOnlyPermissionRequest
@@ -1180,6 +1222,21 @@ class MainActivity : ComponentActivity() {
             config = updated.toCaptureConfig()
         )
         SettingsPreferences.save(this, updated)
+    }
+
+    private fun applyMatrixTrackTitleEnabled(enabled: Boolean) {
+        mainCoordinator.updatePushAndPersist { it.copy(matrixTrackTitleEnabled = enabled) }
+    }
+
+    private fun requestMatrixTrackTitleNotificationAccess() {
+        if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
+            applyMatrixTrackTitleEnabled(true)
+            return
+        }
+        pendingMatrixTrackTitlePermissionRequest = openNotificationAccessSettings(this)
+        if (!pendingMatrixTrackTitlePermissionRequest) {
+            Toast.makeText(this, R.string.settings_media_playback_only_open_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun requestGlyphModeChange(newMode: String) {

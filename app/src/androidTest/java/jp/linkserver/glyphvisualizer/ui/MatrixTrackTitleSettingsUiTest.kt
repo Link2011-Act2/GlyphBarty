@@ -1,6 +1,7 @@
 package jp.linkserver.glyphvisualizer.ui
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.glyphvisualizer.ui.theme.GlyphBartyTheme
+import jp.linkserver.pyrite.screen.PyriteNavigationDirection
+import jp.linkserver.pyrite.screen.PyriteScreenTransition
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -30,18 +33,49 @@ class MatrixTrackTitleSettingsUiTest {
         restore.setContent {
             var enabled by rememberSaveable { mutableStateOf(false) }
             var artist by rememberSaveable { mutableStateOf(true) }
+            var showTrackTitleSettings by rememberSaveable { mutableStateOf(false) }
+            BackHandler(enabled = showTrackTitleSettings) { showTrackTitleSettings = false }
             GlyphBartyTheme(nothingStyle = nothing, darkTheme = dark, dynamicColor = false) {
-                FixtureSettings(nothing, false, {}, {},
-                    matrixSupported = true,
-                    matrixTrackTitleEnabled = enabled,
-                    matrixTrackArtistEnabled = artist,
-                    onMatrixTrackTitleEnabledChanged = { enabled = it; changes++ },
-                    onMatrixTrackArtistEnabledChanged = { artist = it; artistChanges++ })
+                PyriteScreenTransition(
+                    targetState = showTrackTitleSettings,
+                    direction = { _, open ->
+                        if (open) PyriteNavigationDirection.Forward else PyriteNavigationDirection.Backward
+                    }
+                ) { open ->
+                    val onEnabledChange: (Boolean) -> Unit = {
+                        enabled = it
+                        changes++
+                    }
+                    if (open) {
+                        MatrixTrackTitleSettingsScreen(
+                            enabled = enabled,
+                            showArtist = artist,
+                            onEnabledChange = onEnabledChange,
+                            onShowArtistChange = {
+                                artist = it
+                                artistChanges++
+                            },
+                            onBack = { showTrackTitleSettings = false }
+                        )
+                    } else {
+                        DetailsFixture(
+                            nothing = nothing,
+                            tab = ExperimentalDetailsTab.SYSTEM,
+                            matrixTrackTitleControls = MatrixTrackTitleControls(
+                                enabled = enabled,
+                                onEnabledChange = onEnabledChange,
+                                onOpenSettings = { showTrackTitleSettings = true }
+                            )
+                        )
+                    }
+                }
             }
         }
         val title = compose.activity.getString(R.string.settings_matrix_track_title_enabled)
         val row = compose.onNodeWithTag("matrix_track_title_entry")
         row.performScrollTo()
+        val direction = compose.onNodeWithText(compose.activity.getString(R.string.glyph_direction_title))
+        assertTrue(row.getUnclippedBoundsInRoot().top < direction.getUnclippedBoundsInRoot().top)
         // The right side changes state once and must not navigate.
         row.performTouchInput { click(Offset(width - 30f, height / 2f)) }
         compose.onNodeWithTag("matrix_track_title_master").assertDoesNotExist()
@@ -65,21 +99,42 @@ class MatrixTrackTitleSettingsUiTest {
         compose.runOnIdle { assertEquals(3, changes); assertEquals(1, artistChanges) }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("matrix_track_title_master").assertDoesNotExist()
-        row.performScrollTo()
+        row.assertIsDisplayed()
         compose.onNode(splitSwitch).assertIsOn()
         // Navigate back using the toolbar too.
         compose.onNode(hasText(title) and hasClickAction()).performClick()
         compose.onNodeWithTag("matrix_track_title_artist").assertIsOff()
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.cd_back)).performClick()
-        row.performScrollTo().assertIsDisplayed()
+        row.assertIsDisplayed()
     }
 
-    @Test fun nonMatrixSettingsHideTheEntry() {
+    @Test fun nonMatrixDisplayTabHidesTheEntry() {
         compose.setContent {
             GlyphBartyTheme {
-                FixtureSettings(false, false, {}, {}, matrixSupported = false)
+                DetailsFixture(nothing = false, tab = ExperimentalDetailsTab.SYSTEM)
             }
         }
         compose.onNodeWithTag("matrix_track_title_entry").assertDoesNotExist()
+    }
+
+    @Test fun playbackSettingsKeepsTheEntryOnlyInLegacyUi() {
+        var modernUi by mutableStateOf(true)
+        compose.setContent {
+            GlyphBartyTheme {
+                FixtureSettings(
+                    nothing = false,
+                    automatic = false,
+                    onAutomatic = {},
+                    onAbout = {},
+                    matrixSupported = true,
+                    experimentalMainUiEnabled = modernUi
+                )
+            }
+        }
+        val row = compose.onNodeWithTag("matrix_track_title_entry")
+        row.assertDoesNotExist()
+
+        compose.runOnIdle { modernUi = false }
+        row.performScrollTo().assertIsDisplayed()
     }
 }

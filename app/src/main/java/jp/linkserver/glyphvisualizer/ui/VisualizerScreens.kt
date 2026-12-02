@@ -120,6 +120,7 @@ import jp.linkserver.glyphvisualizer.ui.DirectNativeMeterStats
 import jp.linkserver.glyphvisualizer.ui.DirectNativeSpectrumMeterCanvas
 import jp.linkserver.glyphvisualizer.ui.DirectNativeSpectrumMeterBar
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsScreenContent
+import jp.linkserver.glyphvisualizer.ui.MatrixTrackTitleControls
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsSummary
 import jp.linkserver.glyphvisualizer.ui.ExperimentalDetailsTab
 import jp.linkserver.glyphvisualizer.ui.ExperimentalMainScreenContent
@@ -533,6 +534,7 @@ internal fun MainScreenContent(
     experimentalDetailsAsHome: Boolean = false,
     initialExperimentalDetailsTab: ExperimentalDetailsTab,
     onExperimentalDetailsTabChanged: (ExperimentalDetailsTab) -> Unit,
+    matrixTrackTitleControls: MatrixTrackTitleControls?,
     updateNotification: @Composable () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
@@ -583,6 +585,7 @@ internal fun MainScreenContent(
             isHome = experimentalDetailsAsHome,
             initialTab = initialExperimentalDetailsTab,
             onTabChanged = onExperimentalDetailsTabChanged,
+            matrixTrackTitleControls = matrixTrackTitleControls,
             onResetParametersClick = onResetParametersClick,
             onExportParametersClick = onExportParametersClick,
             onImportParametersClick = onImportParametersClick,
