@@ -10,6 +10,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.test.platform.app.InstrumentationRegistry
 import jp.linkserver.glyphvisualizer.AppLogger
+import jp.linkserver.glyphvisualizer.BuildConfig
 import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.glyphvisualizer.ui.theme.GlyphBartyTheme
 import jp.linkserver.glyphvisualizer.ui.theme.NTypeFontFamily
@@ -46,10 +47,12 @@ class PyriteFontsIntegrationTest {
         assertEquals(NTypeFontFamily, family(text(R.string.about_screen_title)))
         assertEquals(NTypeFontFamily, family(text(R.string.app_name)))
         assertEquals(NTypeFontFamily, family("IntDev"))
-        assertEquals(NothingDotFontFamily, family("v2.1.1"))
+        val shortVersion = BuildConfig.VERSION_NAME.substringBeforeLast('-')
+        val versionLabel = compose.activity.getString(R.string.about_overview_version_value, shortVersion)
+        assertEquals(NothingDotFontFamily, family(versionLabel))
         assertEquals(FontFamily.SansSerif, family(text(R.string.about_overview_build_title)))
         compose.onNodeWithText(text(R.string.about_overview_version_title)).performScrollTo().performClick()
-        assertEquals(FontFamily.SansSerif, family(text(R.string.about_version_details_title)))
+        assertEquals(FontFamily.SansSerif, family(text(jp.linkserver.pyrite.R.string.pyrite_version_details_title)))
     }
 
     @Test fun palettesMatchPublishedPyriteInBothStylesAndModes() {

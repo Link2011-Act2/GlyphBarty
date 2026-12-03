@@ -88,7 +88,7 @@ dependencies {
     implementation("com.github.Link2011-Act2.Goldy:elief:811908945c0763066e04b54ee1424a208ceb87a5")
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    implementation("com.github.Link2011-Act2:Pyrite:508b1cf5131679fee7581acbc7ea55a365b6ff2c")
+    implementation("com.github.Link2011-Act2:Pyrite:f3a757503c1932c817df64c0b4be781b45c99914")
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))

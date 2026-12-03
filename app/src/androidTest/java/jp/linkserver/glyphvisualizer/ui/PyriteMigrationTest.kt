@@ -78,7 +78,7 @@ class PyriteMigrationTest {
         compose.onNodeWithText(text(R.string.about_overview_channel_title)).performScrollTo().performClick()
         compose.onNodeWithText(text(android.R.string.ok)).assertIsDisplayed().performClick()
         compose.onNodeWithText(text(R.string.about_overview_version_title)).performScrollTo().performClick()
-        compose.onNodeWithText(text(R.string.about_version_details_title)).assertIsDisplayed()
+        compose.onNodeWithText(text(jp.linkserver.pyrite.R.string.pyrite_version_details_title)).assertIsDisplayed()
         compose.onNodeWithText(text(android.R.string.ok)).performClick()
         compose.onNodeWithText(text(R.string.about_oss_open)).performScrollTo()
         capture("$prefix-about-actions")

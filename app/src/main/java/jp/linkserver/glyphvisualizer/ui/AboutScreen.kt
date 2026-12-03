@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.linkserver.glyphvisualizer.AppLogger
+import jp.linkserver.glyphvisualizer.BuildConfig
 import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.goldy.*
 import jp.linkserver.glyphvisualizer.update.detectReleaseChannel
@@ -48,6 +49,7 @@ import jp.linkserver.pyrite.about.AboutOverviewContent
 import jp.linkserver.pyrite.settings.SettingsContentCard
 import jp.linkserver.pyrite.settings.SettingsGroup
 import jp.linkserver.pyrite.about.AboutUpdateCard
+import jp.linkserver.pyrite.about.VersionDetailsDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -274,9 +276,12 @@ fun AboutScreen(
 
     if (showVersionDetailsDialog) {
         VersionDetailsDialog(
+            versionName = BuildConfig.VERSION_NAME,
+            codename = TrickuildMetadata.CODE_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            buildNumber = TrickuildMetadata.BUILD_NUMBER,
             onDismissRequest = { showVersionDetailsDialog = false },
-            versionName = versionName,
-            versionCode = versionCode,
+            personalityNumber = TrickuildMetadata.PERSONALITY_NUMBER,
         )
     }
 
