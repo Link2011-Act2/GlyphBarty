@@ -70,6 +70,13 @@ class GoldyHomeUiTest {
         assertTrue("Update is immediately left of Settings",update.right<=settings.left+1f)
         assertEquals(settings.center.y,update.center.y,1f)
     }
+
+    private fun assertTitleCentered() {
+        val title = compose.onNodeWithText(app.getString(R.string.app_name)).fetchSemanticsNode().boundsInRoot
+        val menu = compose.onNodeWithContentDescription(app.getString(R.string.cd_menu)).fetchSemanticsNode().boundsInRoot
+        val settings = compose.onNodeWithContentDescription(app.getString(R.string.cd_settings)).fetchSemanticsNode().boundsInRoot
+        assertEquals("App title is centered between the outer controls", (menu.center.x + settings.center.x) / 2f, title.center.x, 1f)
+    }
     private fun openFromIcon() {
         compose.onNodeWithTag("goldy-notification-icon").performClick()
         compose.onNode(isDialog()).assertExists()
@@ -80,6 +87,7 @@ class GoldyHomeUiTest {
         launch(experimental,detailed,nothing)
         if(secondary) compose.onNodeWithText(app.getString(R.string.experimental_home_details)).performClick()
         assertOrder()
+        if (!secondary) assertTitleCentered()
         openFromIcon()
         compose.onNodeWithContentDescription(app.getString(R.string.goldy_update_back)).performClick()
         assertOrder()

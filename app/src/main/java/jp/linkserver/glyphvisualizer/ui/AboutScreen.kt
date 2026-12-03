@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,8 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -97,24 +99,37 @@ fun AboutScreen(
 
     var showChannelDialog by remember { mutableStateOf(false) }
     var showVersionDetailsDialog by remember { mutableStateOf(false) }
-    var checkingUpdates by remember { mutableStateOf(false) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var manualCheckInProgress by remember { mutableStateOf(false) }
+    var manualCheckOutcome by remember { mutableStateOf<CheckOutcome?>(null) }
     var logExists by remember { mutableStateOf(AppLogger.exists()) }
     var showClearLogConfirmation by remember { mutableStateOf(false) }
     val repositoryUrl = stringResource(R.string.about_support_site_url)
 
+    val availableUpdate = updateState.availableUpdate
+    val canOpenUpdate = availableUpdate != null || hasSavedUpdate
+    val checkingUpdates = manualCheckInProgress || updateState.checking
+    val updateOutcome = manualCheckOutcome ?: updateState.lastOutcome
+    val updateStatus = when {
+        checkingUpdates -> stringResource(R.string.about_update_checking)
+        updateOutcome is CheckOutcome.Failure || updateOutcome is CheckOutcome.Throttled ||
+            updateOutcome == CheckOutcome.UnsupportedVersion ->
+            stringResource(R.string.goldy_update_failed)
+        updateOutcome is CheckOutcome.Incomplete -> stringResource(R.string.goldy_update_incomplete)
+        availableUpdate != null -> stringResource(R.string.about_update_available, availableUpdate.release.tag)
+        hasSavedUpdate -> stringResource(R.string.goldy_update_idle)
+        updateOutcome == CheckOutcome.UpToDate || updateOutcome == CheckOutcome.NoEligibleRelease ||
+            updateOutcome == CheckOutcome.NoPublishedReleases -> stringResource(R.string.about_update_latest)
+        else -> stringResource(R.string.about_update_not_checked)
+    }
+
     fun startUpdateCheck() {
-        if(checkingUpdates) return
-        checkingUpdates=true
-        updateStatus=resources.getString(R.string.about_update_checking)
+        if (checkingUpdates) return
+        manualCheckInProgress = true
         scope.launch {
-            val result=onCheckForUpdates()
-            checkingUpdates=false
-            updateStatus=when(result) {
-                is CheckOutcome.Available -> resources.getString(R.string.about_update_available,result.update.release.tag)
-                is CheckOutcome.Failure, is CheckOutcome.Throttled -> resources.getString(R.string.goldy_update_failed)
-                is CheckOutcome.Incomplete -> resources.getString(R.string.goldy_update_incomplete)
-                else -> resources.getString(R.string.about_update_latest)
+            try {
+                manualCheckOutcome = onCheckForUpdates()
+            } finally {
+                manualCheckInProgress = false
             }
         }
     }
@@ -137,7 +152,13 @@ fun AboutScreen(
                     version = AboutDetail(stringResource(R.string.about_overview_version_title),
                         stringResource(R.string.about_overview_version_value, simpleVersion))
                 ),
-                icon = { Image(painterResource(R.drawable.app_icon_foreground), null, Modifier.fillMaxSize()) },
+                icon = {
+                    Image(
+                        painter = painterResource(R.drawable.app_icon_foreground),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().background(colorResource(R.color.white))
+                    )
+                },
                 onVersionClick = { showVersionDetailsDialog = true },
                 onChannelClick = { showChannelDialog = true }
             )
@@ -146,11 +167,17 @@ fun AboutScreen(
                 AboutSectionTitle(stringResource(R.string.about_updates_title))
                 AboutUpdateCard(
                     description = stringResource(R.string.about_updates_body),
-                    status = updateStatus ?: stringResource(R.string.about_update_not_checked),
-                    actionLabel = stringResource(if(updateState.availableUpdate!=null || hasSavedUpdate) R.string.goldy_update_view else R.string.about_update_check_button),
-                    onCheck = { if (hasSavedUpdate) onOpenUpdateCenter() else updateState.availableUpdate?.let(onUpdateAvailable) ?: startUpdateCheck() },
-                    checking = checkingUpdates && updateState.availableUpdate == null && !hasSavedUpdate,
-                    hasResult = updateStatus != null || updateState.availableUpdate != null || hasSavedUpdate
+                    status = updateStatus,
+                    actionLabel = stringResource(if (canOpenUpdate) R.string.goldy_update_view else R.string.about_update_check_button),
+                    onCheck = {
+                        when {
+                            hasSavedUpdate -> onOpenUpdateCenter()
+                            availableUpdate != null -> onUpdateAvailable(availableUpdate)
+                            else -> startUpdateCheck()
+                        }
+                    },
+                    checking = checkingUpdates && !canOpenUpdate,
+                    hasResult = canOpenUpdate || checkingUpdates || updateOutcome != null && updateOutcome != CheckOutcome.Disabled
                 )
             }
 

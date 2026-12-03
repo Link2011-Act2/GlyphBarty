@@ -177,6 +177,7 @@ import jp.linkserver.glyphvisualizer.glyph.GlyphPatternRenderMode
 import jp.linkserver.glyphvisualizer.glyph.GlyphVisualTuningKey
 import jp.linkserver.glyphvisualizer.glyph.resolveGlyphVisualTuning
 import jp.linkserver.glyphvisualizer.glyph.Phone4aAsPhone4bGlyphProbe
+import jp.linkserver.glyphvisualizer.ui.openAppInfoSettings
 import jp.linkserver.glyphvisualizer.ui.openNotificationAccessSettings
 import jp.linkserver.glyphvisualizer.ui.theme.GlyphBartyTheme
 import jp.linkserver.glyphvisualizer.ui.theme.NTypeFontFamily
@@ -216,14 +217,8 @@ class MainActivity : ComponentActivity() {
         if(intent.action==jp.linkserver.glyphvisualizer.update.ApkUpdateProfile.ACTION_VIEW_TRANSFER) transferOpen.value++
     }
     companion object {
-        private const val STATE_PENDING_MEDIA_PLAYBACK_PERMISSION =
-            "pending_media_playback_permission"
-        private const val STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION =
-            "pending_matrix_track_title_permission"
-        private const val STATE_PENDING_OPEN_REEL_PERMISSION =
-            "pending_open_reel_permission"
-        private const val STATE_PENDING_OPEN_REEL_SETTINGS_LAUNCHED =
-            "pending_open_reel_settings_launched"
+        private const val STATE_NOTIFICATION_ACCESS_REQUEST = "notification_access_request"
+        private const val STATE_NOTIFICATION_ACCESS_STEP = "notification_access_step"
         private const val STATE_PENDING_OPEN_REEL_MODE =
             "pending_open_reel_mode"
         private const val STATE_PENDING_START_MODE =
@@ -250,6 +245,18 @@ class MainActivity : ComponentActivity() {
         MEDIA_PROJECTION
     }
 
+    private enum class NotificationAccessRequest {
+        MEDIA_PLAYBACK_ONLY,
+        MATRIX_TRACK_TITLE,
+        OPEN_REEL
+    }
+
+    private enum class NotificationAccessStep {
+        ACCESS_SETTINGS,
+        GUIDANCE,
+        APP_INFO
+    }
+
     private val currentDevice by lazy { GlyphDeviceCatalog.currentOrFallback() }
     private val deviceProfile by lazy { currentDevice.profile }
     private val isPhone3Device by lazy { deviceProfile == GlyphDeviceProfile.PHONE3_MATRIX }
@@ -260,10 +267,8 @@ class MainActivity : ComponentActivity() {
 
     private var pendingStartMode: CaptureMode? = null
     private var pendingExportContent: String? = null
-    private var pendingMediaPlaybackOnlyPermissionRequest = false
-    private var pendingMatrixTrackTitlePermissionRequest = false
-    private var pendingOpenReelPermissionRequest = false
-    private var pendingOpenReelPermissionSettingsLaunched = false
+    private var notificationAccessRequest: NotificationAccessRequest? = null
+    private var notificationAccessStep by mutableStateOf<NotificationAccessStep?>(null)
     private var pendingOpenReelGlyphMode: String? = null
     private var showPhone1GlyphDebugPermissionDialog by mutableStateOf(false)
     private var showOpenReelPermissionDialog by mutableStateOf(false)
@@ -389,21 +394,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if(savedInstanceState==null && intent.action==jp.linkserver.glyphvisualizer.update.ApkUpdateProfile.ACTION_VIEW_TRANSFER) transferOpen.value++
         AppLogger.init(this)
-        pendingMediaPlaybackOnlyPermissionRequest = savedInstanceState?.getBoolean(
-            STATE_PENDING_MEDIA_PLAYBACK_PERMISSION,
-            false
-        ) ?: false
-        pendingMatrixTrackTitlePermissionRequest = savedInstanceState?.getBoolean(
-            STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION
-        ) ?: false
-        pendingOpenReelPermissionRequest = savedInstanceState?.getBoolean(
-            STATE_PENDING_OPEN_REEL_PERMISSION,
-            false
-        ) ?: false
-        pendingOpenReelPermissionSettingsLaunched = savedInstanceState?.getBoolean(
-            STATE_PENDING_OPEN_REEL_SETTINGS_LAUNCHED,
-            pendingOpenReelPermissionRequest
-        ) ?: false
+        notificationAccessRequest = NotificationAccessRequest.entries.firstOrNull {
+            it.name == savedInstanceState?.getString(STATE_NOTIFICATION_ACCESS_REQUEST)
+        }
+        notificationAccessStep = NotificationAccessStep.entries.firstOrNull {
+            it.name == savedInstanceState?.getString(STATE_NOTIFICATION_ACCESS_STEP)
+        }
         pendingOpenReelGlyphMode = savedInstanceState?.getString(STATE_PENDING_OPEN_REEL_MODE)
         pendingStartMode = savedInstanceState
             ?.getString(STATE_PENDING_START_MODE)
@@ -623,30 +619,20 @@ class MainActivity : ComponentActivity() {
                             },
                             onMediaPlaybackOnlyEnabledChanged = { enabled ->
                                 if (enabled && !MediaSessionPlaybackGate.hasNotificationAccess(this)) {
-                                pendingMediaPlaybackOnlyPermissionRequest = true
-                                if (CaptureUiStore.state.mediaPlaybackOnlyEnabled) {
-                                applyMediaPlaybackOnlyEnabled(false)
-                                }
-                                val opened = openNotificationAccessSettings(this)
-                                if (!opened) {
-                                pendingMediaPlaybackOnlyPermissionRequest = false
-                                Toast.makeText(
-                                this,
-                                getString(R.string.settings_media_playback_only_open_failed),
-                                Toast.LENGTH_SHORT
-                                ).show()
+                                    if (CaptureUiStore.state.mediaPlaybackOnlyEnabled) {
+                                        applyMediaPlaybackOnlyEnabled(false)
+                                    }
+                                    if (requestNotificationAccess(NotificationAccessRequest.MEDIA_PLAYBACK_ONLY)) {
+                                        Toast.makeText(
+                                            this,
+                                            R.string.settings_media_playback_only_permission_required,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                                 } else {
-                                Toast.makeText(
-                                this,
-                                getString(R.string.settings_media_playback_only_permission_required),
-                                Toast.LENGTH_LONG
-                                ).show()
+                                    applyMediaPlaybackOnlyEnabled(enabled)
                                 }
-                                } else {
-                                pendingMediaPlaybackOnlyPermissionRequest = false
-                                applyMediaPlaybackOnlyEnabled(enabled)
-                                }
-                                },
+                            },
                             onExperimentalVisualizerStabilizationEnabledChanged = { enabled ->
                                 mainCoordinator.updatePushAndPersist {
                                     it.copy(experimentalVisualizerStabilizationEnabled = enabled)
@@ -884,7 +870,7 @@ class MainActivity : ComponentActivity() {
                         confirmButton = {
                             TextButton(onClick = {
                                 showMatrixTrackTitlePermissionDialog = false
-                                requestMatrixTrackTitleNotificationAccess()
+                                requestNotificationAccess(NotificationAccessRequest.MATRIX_TRACK_TITLE)
                             }) {
                                 Text(stringResource(R.string.notification_access_open_settings))
                             }
@@ -911,29 +897,9 @@ class MainActivity : ComponentActivity() {
                         confirmButton = {
                             TextButton(
                                 onClick = {
-                                    val requestedMode = pendingOpenReelGlyphMode
-                                    if (
-                                        requestedMode != null &&
-                                        MediaSessionPlaybackGate.hasNotificationAccess(this@MainActivity)
-                                    ) {
-                                        showOpenReelPermissionDialog = false
-                                        pendingOpenReelGlyphMode = null
-                                        applyGlyphMode(requestedMode)
-                                    } else {
-                                        pendingOpenReelPermissionRequest = true
-                                        pendingOpenReelPermissionSettingsLaunched = false
-                                        showOpenReelPermissionDialog = false
-                                        val opened = openNotificationAccessSettings(this@MainActivity)
-                                        if (!opened) {
-                                            pendingOpenReelPermissionRequest = false
-                                            pendingOpenReelPermissionSettingsLaunched = false
-                                            pendingOpenReelGlyphMode = null
-                                            Toast.makeText(
-                                                this@MainActivity,
-                                                getString(R.string.settings_media_playback_only_open_failed),
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
+                                    showOpenReelPermissionDialog = false
+                                    if (pendingOpenReelGlyphMode != null) {
+                                        requestNotificationAccess(NotificationAccessRequest.OPEN_REEL)
                                     }
                                 }
                             ) {
@@ -948,6 +914,29 @@ class MainActivity : ComponentActivity() {
                                 }
                             ) {
                                 Text(stringResource(R.string.open_reel_permission_cancel))
+                            }
+                        }
+                    )
+                }
+                if (notificationAccessStep == NotificationAccessStep.GUIDANCE) {
+                    AlertDialog(
+                        onDismissRequest = ::clearNotificationAccessRequest,
+                        title = { Text(stringResource(R.string.notification_access_not_granted)) },
+                        text = { Text(stringResource(R.string.notification_access_restricted_settings_help)) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                if (openAppInfoSettings(this@MainActivity)) {
+                                    notificationAccessStep = NotificationAccessStep.APP_INFO
+                                } else {
+                                    Toast.makeText(this@MainActivity, R.string.settings_open_failed, Toast.LENGTH_SHORT).show()
+                                }
+                            }) {
+                                Text(stringResource(R.string.notification_access_open_app_info))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = ::clearNotificationAccessRequest) {
+                                Text(stringResource(R.string.cd_dismiss))
                             }
                         }
                     )
@@ -1131,17 +1120,6 @@ class MainActivity : ComponentActivity() {
         if (!CaptureUiStore.state.isCapturing) {
             CaptureUiStore.syncLiveFrameFromState()
         }
-        if (pendingMediaPlaybackOnlyPermissionRequest) {
-            pendingMediaPlaybackOnlyPermissionRequest = false
-            if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
-                applyMediaPlaybackOnlyEnabled(true)
-            } else if (CaptureUiStore.state.mediaPlaybackOnlyEnabled) {
-                applyMediaPlaybackOnlyEnabled(false)
-            }
-        }
-        if (pendingOpenReelPermissionRequest) {
-            finishPendingOpenReelPermissionRequest()
-        }
         if (
             CaptureUiStore.state.mediaPlaybackOnlyEnabled &&
             !MediaSessionPlaybackGate.hasNotificationAccess(this)
@@ -1152,22 +1130,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (pendingMatrixTrackTitlePermissionRequest) {
-            pendingMatrixTrackTitlePermissionRequest = false
-            if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
-                applyMatrixTrackTitleEnabled(true)
-            }
-        }
-        if (pendingOpenReelPermissionRequest) {
-            finishPendingOpenReelPermissionRequest()
-        }
-    }
-
-    override fun onPause() {
-        if (pendingOpenReelPermissionRequest) {
-            pendingOpenReelPermissionSettingsLaunched = true
-        }
-        super.onPause()
+        resumeNotificationAccessRequest()
     }
 
     override fun onStop() {
@@ -1176,22 +1139,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(
-            STATE_PENDING_MATRIX_TRACK_TITLE_PERMISSION,
-            pendingMatrixTrackTitlePermissionRequest
-        )
-        outState.putBoolean(
-            STATE_PENDING_MEDIA_PLAYBACK_PERMISSION,
-            pendingMediaPlaybackOnlyPermissionRequest
-        )
-        outState.putBoolean(
-            STATE_PENDING_OPEN_REEL_PERMISSION,
-            pendingOpenReelPermissionRequest
-        )
-        outState.putBoolean(
-            STATE_PENDING_OPEN_REEL_SETTINGS_LAUNCHED,
-            pendingOpenReelPermissionSettingsLaunched
-        )
+        outState.putString(STATE_NOTIFICATION_ACCESS_REQUEST, notificationAccessRequest?.name)
+        outState.putString(STATE_NOTIFICATION_ACCESS_STEP, notificationAccessStep?.name)
         pendingOpenReelGlyphMode?.let {
             outState.putString(STATE_PENDING_OPEN_REEL_MODE, it)
         }
@@ -1228,15 +1177,52 @@ class MainActivity : ComponentActivity() {
         mainCoordinator.updatePushAndPersist { it.copy(matrixTrackTitleEnabled = enabled) }
     }
 
-    private fun requestMatrixTrackTitleNotificationAccess() {
+    private fun requestNotificationAccess(request: NotificationAccessRequest): Boolean {
+        notificationAccessRequest = request
         if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
-            applyMatrixTrackTitleEnabled(true)
-            return
+            completeNotificationAccessRequest(request)
+            return false
         }
-        pendingMatrixTrackTitlePermissionRequest = openNotificationAccessSettings(this)
-        if (!pendingMatrixTrackTitlePermissionRequest) {
-            Toast.makeText(this, R.string.settings_media_playback_only_open_failed, Toast.LENGTH_SHORT).show()
+        if (openNotificationAccessForRequest()) return true
+        clearNotificationAccessRequest()
+        return false
+    }
+
+    private fun openNotificationAccessForRequest(): Boolean {
+        if (openNotificationAccessSettings(this)) {
+            notificationAccessStep = NotificationAccessStep.ACCESS_SETTINGS
+            return true
         }
+        Toast.makeText(this, R.string.settings_media_playback_only_open_failed, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    private fun resumeNotificationAccessRequest() {
+        val request = notificationAccessRequest ?: return
+        val step = notificationAccessStep
+        if (step != NotificationAccessStep.ACCESS_SETTINGS && step != NotificationAccessStep.APP_INFO) return
+
+        if (MediaSessionPlaybackGate.hasNotificationAccess(this)) {
+            completeNotificationAccessRequest(request)
+        } else if (step != NotificationAccessStep.APP_INFO || !openNotificationAccessForRequest()) {
+            notificationAccessStep = NotificationAccessStep.GUIDANCE
+        }
+    }
+
+    private fun completeNotificationAccessRequest(request: NotificationAccessRequest) {
+        val requestedMode = pendingOpenReelGlyphMode
+        clearNotificationAccessRequest()
+        when (request) {
+            NotificationAccessRequest.MEDIA_PLAYBACK_ONLY -> applyMediaPlaybackOnlyEnabled(true)
+            NotificationAccessRequest.MATRIX_TRACK_TITLE -> applyMatrixTrackTitleEnabled(true)
+            NotificationAccessRequest.OPEN_REEL -> requestedMode?.let(::applyGlyphMode)
+        }
+    }
+
+    private fun clearNotificationAccessRequest() {
+        notificationAccessRequest = null
+        notificationAccessStep = null
+        pendingOpenReelGlyphMode = null
     }
 
     private fun requestGlyphModeChange(newMode: String) {
@@ -1256,23 +1242,6 @@ class MainActivity : ComponentActivity() {
     private fun applyGlyphMode(newMode: String) {
         CaptureUiStore.update { it.copy(glyphMode = newMode) }
         syncCurrentParameters()
-    }
-
-    private fun finishPendingOpenReelPermissionRequest() {
-        if (!pendingOpenReelPermissionSettingsLaunched) return
-        pendingOpenReelPermissionRequest = false
-        pendingOpenReelPermissionSettingsLaunched = false
-        val requestedMode = pendingOpenReelGlyphMode
-        if (requestedMode != null && MediaSessionPlaybackGate.hasNotificationAccess(this)) {
-            applyGlyphMode(requestedMode)
-        } else {
-            Toast.makeText(
-                this,
-                getString(R.string.open_reel_permission_denied),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-        pendingOpenReelGlyphMode = null
     }
 
     private fun silentlyEnablePhone1GlyphDebugIfPossible() {

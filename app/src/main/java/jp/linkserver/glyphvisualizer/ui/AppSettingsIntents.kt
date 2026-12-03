@@ -47,3 +47,12 @@ fun openNotificationAccessSettings(context: Context): Boolean {
         false
     }
 }
+
+internal fun openAppInfoSettings(activity: Activity): Boolean = try {
+    activity.startActivity(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
+    )
+    true
+} catch (_: Exception) {
+    false
+}

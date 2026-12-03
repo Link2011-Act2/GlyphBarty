@@ -11,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 class GoldyAboutActionsTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
-    @Test fun oneCardActionCoversCheckCandidateAndSavedTransferWithoutAutoNavigation() {
+    @Test fun availableAndSavedUpdatesShowOnlyTheViewAction() {
         val candidate=UpdateCandidate(GitHubRelease(701,"v99.0.0-Release",url="https://github.com/example/app/releases/tag/v99.0.0-Release"))
         var available: UpdateCandidate? by mutableStateOf(null)
         var saved by mutableStateOf(false)
@@ -20,9 +20,13 @@ class GoldyAboutActionsTest {
         compose.setContent { MaterialTheme { AboutScreen(onBack={}, updateState=GoldyState(availableUpdate=available), hasSavedUpdate=saved,
             onOpenUpdateCenter={opens++}, onUpdateAvailable={opens++}, onCheckForUpdates=check) } }
         fun label(id:Int)=compose.activity.getString(id)
-        compose.onAllNodesWithText(label(R.string.about_update_check_button)).assertCountEquals(1)
+        compose.onNodeWithText(label(R.string.about_update_not_checked)).assertExists()
         compose.onNodeWithText(label(R.string.about_update_check_button)).performScrollTo().performClick()
-        compose.waitForIdle();assertEquals(1,checks);assertEquals(0,opens)
+        compose.runOnIdle { assertEquals(1,checks);assertEquals(0,opens) }
+        compose.onNodeWithText(compose.activity.getString(R.string.about_update_available, candidate.release.tag))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.about_update_not_checked)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.about_update_check_button)).assertDoesNotExist()
         compose.onAllNodesWithText(label(R.string.goldy_update_view)).assertCountEquals(1)
         compose.onNodeWithText(label(R.string.goldy_update_view)).performScrollTo().performClick()
         assertEquals(1,opens)
@@ -31,5 +35,6 @@ class GoldyAboutActionsTest {
         compose.onAllNodesWithText(label(R.string.goldy_update_view)).assertCountEquals(1)
         compose.onNodeWithText(label(R.string.goldy_update_view)).performScrollTo().performClick()
         assertEquals(2,opens);assertEquals(1,checks)
+        compose.onNodeWithText(label(R.string.about_update_check_button)).assertDoesNotExist()
     }
 }

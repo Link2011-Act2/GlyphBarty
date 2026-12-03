@@ -517,8 +517,10 @@
     <string name="notification_access_required_title">Notification access required</string>
     <string name="open_reel_permission_message">Matrix Open Reel uses MediaSession playback position to move the tape with the current song. Please allow notification access. If permission is not granted, the previous Glyph pattern will stay selected.</string>
     <string name="notification_access_open_settings">Open settings</string>
+    <string name="notification_access_not_granted">Was access denied?</string>
+    <string name="notification_access_restricted_settings_help">If you see “Restricted setting,” tap the menu in the top right of App info, select “Allow restricted settings,” and try again.</string>
+    <string name="notification_access_open_app_info">Open app info</string>
     <string name="open_reel_permission_cancel">Cancel</string>
-    <string name="open_reel_permission_denied">Notification access was not granted. Keeping the previous Glyph pattern.</string>
     <string name="latency_saved_presets_title">Saved presets</string>
     <string name="latency_load_button">Load</string>
     <string name="latency_save_button">Save current</string>

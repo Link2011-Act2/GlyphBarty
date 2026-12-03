@@ -116,9 +116,12 @@ class SettingsPreferencesCharacterizationTest {
     }
 
     @Test
-    fun nothingOsGlyphSyncDefaultsToOffForExistingInstallations() {
-        assertFalse(SettingsPreferences.load(application).syncWithNothingOsGlyphSettingEnabled)
+    fun nothingOsGlyphSyncDefaultsToOnAndHonorsSavedOptOut() {
+        assertTrue(SettingsPreferences.load(application).syncWithNothingOsGlyphSettingEnabled)
         assertFalse(preferences().contains("sync_with_nothing_os_glyph_setting"))
+
+        preferences().edit().putBoolean("sync_with_nothing_os_glyph_setting", false).commit()
+        assertFalse(SettingsPreferences.load(application).syncWithNothingOsGlyphSettingEnabled)
     }
 
     @Test

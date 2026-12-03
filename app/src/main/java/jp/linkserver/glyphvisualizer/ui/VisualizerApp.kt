@@ -380,10 +380,12 @@ internal fun GlyphVisualizerApp(
                                 settingsReturnScreen = targetScreen
                                 screen = Screen.SETTINGS
                             },
-                            updateNotification = {
-                                jp.linkserver.glyphvisualizer.ui.GlyphUpdateNotificationIcon(
-                                    updateState, nothingStyleEnabled, { openUpdatePromptFrom(targetScreen) })
-                            }
+                            updateNotification = if (updateState.notificationUpdate != null) {
+                                {
+                                    jp.linkserver.glyphvisualizer.ui.GlyphUpdateNotificationIcon(
+                                        updateState, nothingStyleEnabled, { openUpdatePromptFrom(targetScreen) })
+                                }
+                            } else null
                         )
                     } else {
                         MainScreenContent(

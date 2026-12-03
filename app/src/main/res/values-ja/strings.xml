@@ -517,8 +517,10 @@
     <string name="notification_access_required_title">通知アクセスが必要です</string>
     <string name="open_reel_permission_message">Matrix Open Reelは、曲の再生位置に合わせてテープの位置を動かすためにMediaSessionの再生位置を使用します。通知アクセスを許可してください。許可されなかった場合は、前のGlyphパターンのままにします。</string>
     <string name="notification_access_open_settings">設定を開く</string>
+    <string name="notification_access_not_granted">アクセスを拒否されましたか?</string>
+    <string name="notification_access_restricted_settings_help">「制限付き設定」と表示された場合は、アプリ情報の右上の「︙」から「制限付き設定を許可」を選び、もう一度お試しください。</string>
+    <string name="notification_access_open_app_info">アプリ情報を開く</string>
     <string name="open_reel_permission_cancel">キャンセル</string>
-    <string name="open_reel_permission_denied">通知アクセスが許可されなかったため、前のGlyphパターンのままにしました。</string>
     <string name="latency_saved_presets_title">保存済みプリセット</string>
     <string name="latency_load_button">読み込み</string>
     <string name="latency_save_button">現在値を保存</string>

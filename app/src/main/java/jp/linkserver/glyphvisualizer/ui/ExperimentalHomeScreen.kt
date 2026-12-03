@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +117,7 @@ internal fun ExperimentalMainScreenContent(
     onOpenDetails: () -> Unit,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
-    updateNotification: @Composable () -> Unit = {}
+    updateNotification: (@Composable () -> Unit)? = null
 ) {
     val displayFont = if (nothingStyleEnabled) NTypeFontFamily else FontFamily.SansSerif
     val deviceName = remember(heroTitle) {
@@ -363,6 +364,9 @@ internal fun ExperimentalMainScreenContent(
                         modifier = Modifier.size(27.dp)
                     )
                 }
+                if (updateNotification != null) {
+                    Spacer(Modifier.width(48.dp))
+                }
                 Text(
                     text = stringResource(R.string.app_name),
                     modifier = Modifier.weight(1f),
@@ -376,7 +380,7 @@ internal fun ExperimentalMainScreenContent(
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.material3.LocalContentColor provides contentColor
                 ) {
-                    updateNotification()
+                    updateNotification?.invoke()
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Default.Settings,
