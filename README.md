@@ -25,6 +25,7 @@ To solve this, I created an alternative Glyph visualizer that works on unsupport
 
 ## Supported Devices
 
+* Nothing Phone (1) (Shizuku required on v2.1.0 and earlier)
 * Nothing Phone (2)
 * Nothing Phone (2a)
 * Nothing Phone (2a) Plus
@@ -35,10 +36,6 @@ To solve this, I created an alternative Glyph visualizer that works on unsupport
 * Nothing Phone (4a)
 * Nothing Phone (4a) Pro
 
-### Supported Devices (Conditional)
-
-* Nothing Phone (1)
-  * The **Glyph Interface debug mode** must be enabled. You can do this by running the ADB command ``` adb shell settings put global nt_glyph_interface_debug_enable 1 ```, or automatically from within the app if you use Shizuku.
 
 <br>
 
