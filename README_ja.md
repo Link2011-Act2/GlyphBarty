@@ -31,6 +31,7 @@ Nothingのスマホは、Phone (3a)までは公式で音楽に合わせてGlyph�
 
 ## 対応機種
 
+* Nothing Phone (1) (v2.1.0以前ではShizukuが必要)
 * Nothing Phone (2)
 * Nothing Phone (2a)
 * Nothing Phone (2a) Plus
@@ -40,10 +41,6 @@ Nothingのスマホは、Phone (3a)までは公式で音楽に合わせてGlyph�
 * Nothing Phone (4b)
 * Nothing Phone (4a)
 * Nothing Phone (4a) Pro
-
-### 対応機種(条件付き)
-* Nothing Phone (1)
-  * Glyph Interfaceのデバッグモードをオンにする必要があります。adbコマンド ``` adb shell settings put global nt_glyph_interface_debug_enable 1 ``` を実行するか、Shizukuが使える場合はアプリ内から自動でオンにできます。
 <br>
 
 ほぼすべてのNothing Phoneに対応しています
@@ -88,7 +85,7 @@ MIT Licenseです
 
 
 
-### UIモード: Material 3
+### UIモード: Material 3 Expressive
 <img width="200" alt="Screenshot_20260827-010432" src="https://github.com/user-attachments/assets/9922b02b-6b4d-4ed1-a2a5-d9e877ae4d7f" />
 <img width="200" alt="Screenshot_20260827-010434" src="https://github.com/user-attachments/assets/9e9f03e3-c8f0-452e-b3cc-2c8e18d7e90d" />
 <img width="200" alt="Screenshot_20260827-010439" src="https://github.com/user-attachments/assets/e2b23462-dbb4-4cb8-acbe-9ec2b77fdd81" />
