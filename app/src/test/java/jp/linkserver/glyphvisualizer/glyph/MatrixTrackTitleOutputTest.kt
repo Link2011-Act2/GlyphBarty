@@ -88,7 +88,9 @@ class MatrixTrackTitleOutputTest {
     private class OutputFixture(val profile: GlyphDeviceProfile, val emulate: Boolean = false,
         mediaPlaybackOnlyProvider: (() -> Boolean)? = null,
         recoveryTestMode: MatrixRecoveryTestMode = MatrixRecoveryTestMode.STANDARD,
-        diagnosticsEnabled: Boolean = true) : AutoCloseable {
+        diagnosticsEnabled: Boolean = true,
+        // Recovery A-D behavior is IntDev-only; pin it so tests do not depend on versionName.
+        intDevBuild: Boolean = true) : AutoCloseable {
         val context = RuntimeEnvironment.getApplication()
         val length = if (profile == GlyphDeviceProfile.PHONE3_MATRIX) 25 else 13
         val logicalProfile = if (emulate) GlyphDeviceProfile.PHONE4A_PRO_MATRIX else profile
@@ -193,7 +195,8 @@ class MatrixTrackTitleOutputTest {
                 })
             controller = GlyphMatrixController(context, {}, ownerHandler = Handler(Looper.getMainLooper()),
                 mediaPlaybackOnlyProvider = mediaPlaybackOnlyProvider,
-                matrixRecoveryDiagnosticsEnabled = diagnosticsEnabled)
+                matrixRecoveryDiagnosticsEnabled = diagnosticsEnabled,
+                matrixRecoveryIntDevBuild = intDevBuild)
             // Simulate an established SDK session; use the real render and SDK send methods.
             setControllerField("physicalMatrixProfile", profile)
             setControllerField("matrixProfile", logicalProfile)
@@ -2375,6 +2378,40 @@ class MatrixTrackTitleOutputTest {
                         output.controller.turnOff()
                         assertTrue(frames.last().pixels.all { it == 0 })
                     }
+                }
+            } finally { GlyphPreviewFrameStore.unregister(listener) }
+        }
+    }
+
+    @Test
+    fun closeOnlyDisplayOffClearsLiveMirrorImmediatelyInReleaseAndShippedIntDev() {
+        // Phone (4a) Pro release behavior: CLOSE_ONLY sends a black frame instead of SDK turnOff.
+        for ((intDev, diagnostics) in listOf(false to false, false to true, true to false)) {
+            val frames = mutableListOf<GlyphPreviewFrame.Matrix>()
+            val listener: (GlyphPreviewFrame?) -> Unit = { if (it is GlyphPreviewFrame.Matrix) frames += it }
+            GlyphPreviewFrameStore.register(listener)
+            try {
+                OutputFixture(GlyphDeviceProfile.PHONE4A_PRO_MATRIX, recoveryTestMode = MatrixRecoveryTestMode.STANDARD,
+                    diagnosticsEnabled = diagnostics, intDevBuild = intDev).use { output ->
+                    val case = "intDev=$intDev diagnostics=$diagnostics"
+                    output.controller.setGlyphMode(GlyphPatternRegistry.P3_MATRIX_ALL_BRIGHTNESS)
+                    repeat(5) { output.updateAfter(50, 0.6f) }
+                    assertTrue(case, frames.last().pixels.any { it != 0 })
+                    output.sdkCalls.clear()
+                    // No clock advance: the display-off lands inside the 33 ms preview throttle window.
+                    output.controller.turnOff()
+                    assertEquals(case, listOf("frame:0"), output.sdkCalls)
+                    assertTrue(case, output.sent.last().all { it == 0 })
+                    assertTrue(case, frames.last().pixels.all { it == 0 })
+                    // Repeated display-off requests (back-down suppression) remain throttled.
+                    val published = frames.size
+                    output.controller.turnOff()
+                    assertEquals(case, published, frames.size)
+                    // A lit frame after display-off is mirrored again, and the next display-off clears it.
+                    repeat(3) { output.updateAfter(50, 0.6f) }
+                    assertTrue(case, frames.last().pixels.any { it != 0 })
+                    output.controller.turnOff()
+                    assertTrue(case, frames.last().pixels.all { it == 0 })
                 }
             } finally { GlyphPreviewFrameStore.unregister(listener) }
         }

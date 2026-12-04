@@ -17,6 +17,7 @@ import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.glyphvisualizer.audio.AudioRouteDiagnostics
 import jp.linkserver.glyphvisualizer.audio.MediaSessionPlaybackGate
 import jp.linkserver.glyphvisualizer.audio.MediaTrackTitleChangeDetector
+import jp.linkserver.glyphvisualizer.update.isIntDevBuild
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -53,6 +54,7 @@ class GlyphMatrixController(
     private val previewFrameListener: ((GlyphPreviewFrame.Matrix) -> Unit)? = null,
     private val mediaPlaybackOnlyProvider: (() -> Boolean)? = null,
     private val matrixRecoveryDiagnosticsEnabled: Boolean = ENABLE_MATRIX_RECOVERY_DIAGNOSTICS,
+    private val matrixRecoveryIntDevBuild: Boolean = isIntDevBuild(),
 ) : GlyphOutputController {
 
     companion object {
@@ -194,6 +196,7 @@ class GlyphMatrixController(
     private var phone4aProEmulatedOnPhone3 = false
     
     private var lastSentFrameBuffer = IntArray(0)
+    private var previewMirroredBlack = false
     private var sdkOutputFrameBuffer = IntArray(0)
     private var sdkPhysicalColumnHeights = IntArray(0)
     private var sdkPhysicalProfile: GlyphDeviceProfile? = null
@@ -382,7 +385,7 @@ class GlyphMatrixController(
     override fun bind() {
         if (previewDeviceProfile != null) return
         refreshRecoveryTestMode()
-        if (!recoveryTestSettingsObserved && MatrixRecoveryTestSettings.isAvailable(diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled)) {
+        if (!recoveryTestSettingsObserved && MatrixRecoveryTestSettings.isAvailable(intDevBuild = matrixRecoveryIntDevBuild, diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled)) {
             MatrixRecoveryTestSettings.register(context, recoveryTestSettingsListener)
             recoveryTestSettingsObserved = true
         }
@@ -2158,7 +2161,9 @@ class GlyphMatrixController(
         submitMatrixFrame(lastSentFrameBuffer)
     }
 
-    private fun submitMatrixFrame(deviceFrame: IntArray) {
+    private fun submitMatrixFrame(deviceFrame: IntArray) = submitMatrixFrame(deviceFrame, forcePreview = false)
+
+    private fun submitMatrixFrame(deviceFrame: IntArray, forcePreview: Boolean) {
         if (previewDeviceProfile != null) {
             if (lastSentFrameBuffer.size != deviceFrame.size) {
                 lastSentFrameBuffer = deviceFrame.copyOf()
@@ -2184,7 +2189,7 @@ class GlyphMatrixController(
         if (
             identical && now - lastSdkFrameAtMs < FRAME_REFRESH_MS
         ) {
-            mirrorMatrixPreviewFrame(deviceFrame)
+            mirrorMatrixPreviewFrame(deviceFrame, force = forcePreview)
             return
         }
 
@@ -2215,7 +2220,7 @@ class GlyphMatrixController(
             } else {
                 deviceFrame.copyInto(lastSentFrameBuffer)
             }
-            mirrorMatrixPreviewFrame(deviceFrame)
+            mirrorMatrixPreviewFrame(deviceFrame, force = forcePreview)
             failureCount = 0
             if (sessionRecovery.frameSucceeded(now)) AppLogger.i(TAG, "Matrix recovery stable for 10s; retry budget reset")
         } catch (error: GlyphException) {
@@ -2424,7 +2429,9 @@ class GlyphMatrixController(
         lastFrameHadTrackTitle = false
         // Use the normal frame path and its deduplication; neither turnOff nor close/register.
         // If disconnected/already closed, submitMatrixFrame's guards keep it closed.
-        submitMatrixFrame(frameForPhysicalDevice())
+        // Bypass the preview throttle once per black episode so a display-off right after a lit
+        // frame cannot leave that frame in the live mirror; repeated black refreshes stay throttled.
+        submitMatrixFrame(frameForPhysicalDevice(), forcePreview = !previewMirroredBlack)
     }
 
     private fun releaseMatrixForSilence() {
@@ -2503,6 +2510,7 @@ class GlyphMatrixController(
         normalMatrix = previewDeviceProfile == null &&
             GlyphPatternRegistry.recipeFor(glyphMode)?.renderMode != GlyphPatternRenderMode.MATRIX_OPEN_REEL,
         diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled,
+        intDevBuild = matrixRecoveryIntDevBuild,
     )
 
     private fun avoidsSdkTurnOff(): Boolean = when (effectiveRecoveryTestMode()) {
@@ -2527,7 +2535,7 @@ class GlyphMatrixController(
     }
 
     private fun logRecoveryTest(event: String, sdk: String = "none", detail: String = "") {
-        if (previewDeviceProfile != null || !MatrixRecoveryTestSettings.isAvailable(diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled) ||
+        if (previewDeviceProfile != null || !MatrixRecoveryTestSettings.isAvailable(intDevBuild = matrixRecoveryIntDevBuild, diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled) ||
             GlyphPatternRegistry.recipeFor(glyphMode)?.renderMode == GlyphPatternRenderMode.MATRIX_OPEN_REEL
         ) return
         AppLogger.i(TAG, "Matrix recovery test: t=${SystemClock.elapsedRealtime()} selected=${recoveryTestMode.code} effective=${effectiveRecoveryTestMode().code} event=$event sdk=$sdk status=${normalPlaybackSnapshot?.status} raw=${normalPlaybackSnapshot?.rawState} musicOnly=$normalMediaPlaybackOnly connected=$sdkConnected open=$isSessionOpen held=$recoveryTestSessionHeld released=$matrixReleasedForSilence generation=$normalPlaybackGeneration $detail")
@@ -2563,7 +2571,7 @@ class GlyphMatrixController(
     }
 
     private fun refreshRecoveryTestMode() {
-        if (!MatrixRecoveryTestSettings.isAvailable(diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled)) return
+        if (!MatrixRecoveryTestSettings.isAvailable(intDevBuild = matrixRecoveryIntDevBuild, diagnosticsEnabled = matrixRecoveryDiagnosticsEnabled)) return
         val selected = MatrixRecoveryTestSettings.load(context)
         if (selected == recoveryTestMode) return
         val wasHeld = recoveryTestSessionHeld
@@ -2602,6 +2610,8 @@ class GlyphMatrixController(
 
     private fun mirrorMatrixPreviewFrame(deviceFrame: IntArray, force: Boolean = false) {
         if (physicalMatrixLength <= 0) return
+        // Only a forced (unthrottled) black publish proves the mirror is black; any lit frame resets it.
+        previewMirroredBlack = if (force) deviceFrame.all { it == COLOR_OFF } else previewMirroredBlack && deviceFrame.all { it == COLOR_OFF }
         GlyphPreviewFrameStore.publishMatrix(
             deviceProfile = matrixProfile,
             physicalDeviceProfile = physicalMatrixProfile,
