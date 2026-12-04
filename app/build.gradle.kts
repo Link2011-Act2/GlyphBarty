@@ -6,7 +6,7 @@ plugins {
 }
 
 
-val appVersionName = "2.2.0-IntDev_rev3"
+val appVersionName = "2.2.0-Release"
 
 trickuild {
     codename.set("Epica")
@@ -31,7 +31,7 @@ android {
         applicationId = "jp.linkserver.glyphvisualizer"
         minSdk = 33
         targetSdk = 36
-        versionCode = 18
+        versionCode = 19
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
