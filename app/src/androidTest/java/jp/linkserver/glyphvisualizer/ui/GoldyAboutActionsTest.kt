@@ -11,6 +11,16 @@ import org.junit.Rule
 import org.junit.Test
 class GoldyAboutActionsTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
+    @Test fun catalogChangeReplacesTheEarlierManualResult() {
+        var state by mutableStateOf(GoldyState())
+        compose.setContent { MaterialTheme { AboutScreen(onBack = {}, updateState = state,
+            onCheckForUpdates = { CheckOutcome.UpToDate.also { state = GoldyState(lastOutcome = it) } }) } }
+        fun label(id: Int) = compose.activity.getString(id)
+        compose.onNodeWithText(label(R.string.about_update_check_button)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(CheckOutcome.UpToDate, state.lastOutcome) }
+        compose.runOnIdle { state = GoldyState(lastOutcome = CheckOutcome.NoEligibleRelease) }
+        compose.onNodeWithText(label(R.string.about_update_no_eligible)).performScrollTo().assertIsDisplayed()
+    }
     @Test fun availableAndSavedUpdatesShowOnlyTheViewAction() {
         val candidate=UpdateCandidate(GitHubRelease(701,"v99.0.0-Release",url="https://github.com/example/app/releases/tag/v99.0.0-Release"))
         var available: UpdateCandidate? by mutableStateOf(null)

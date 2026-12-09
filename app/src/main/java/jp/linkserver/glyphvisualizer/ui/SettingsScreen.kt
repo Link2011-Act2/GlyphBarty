@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +44,7 @@ import jp.linkserver.pyrite.settings.SettingsSwitchItem
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import jp.linkserver.glyphvisualizer.BLUETOOTH_STARTUP_STABILIZATION_ENABLED
+import jp.linkserver.glyphvisualizer.BuildConfig
 import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.glyphvisualizer.audio.MediaSessionPlaybackGate
 import jp.linkserver.glyphvisualizer.glyph.MatrixRecoveryTestMode
@@ -51,11 +53,17 @@ import jp.linkserver.glyphvisualizer.glyph.GlyphDeviceProfile
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import jp.linkserver.glyphvisualizer.update.getUpdateCurrentVersionOverrideForTesting
+import jp.linkserver.glyphvisualizer.update.installedVersionName
+import jp.linkserver.glyphvisualizer.update.isIgnoredVersionsBypassedForTesting
 import jp.linkserver.glyphvisualizer.update.isIntDevBuild
 import jp.linkserver.glyphvisualizer.update.isShowLatestReleaseForTestingEnabled
 import jp.linkserver.glyphvisualizer.update.isUpdateCheckIntervalIgnoredForTesting
+import jp.linkserver.glyphvisualizer.update.isUpdateDeveloperOptionsAvailable
+import jp.linkserver.glyphvisualizer.update.setIgnoredVersionsBypassedForTesting
 import jp.linkserver.glyphvisualizer.update.setShowLatestReleaseForTestingEnabled
 import jp.linkserver.glyphvisualizer.update.setUpdateCheckIntervalIgnoredForTesting
+import jp.linkserver.glyphvisualizer.update.setUpdateCurrentVersionOverrideForTesting
 
 private fun matrixRecoveryTestTitle(mode: MatrixRecoveryTestMode): Int = when (mode) {
     MatrixRecoveryTestMode.STANDARD -> R.string.settings_matrix_recovery_test_a_title
@@ -140,6 +148,12 @@ fun SettingsScreen(
     var localIgnoreCheckIntervalForTesting by rememberSaveable {
         mutableStateOf(isUpdateCheckIntervalIgnoredForTesting(context))
     }
+    var localIgnoreIgnoredVersionsForTesting by rememberSaveable {
+        mutableStateOf(isIgnoredVersionsBypassedForTesting(context))
+    }
+    var localCurrentVersionOverrideForTesting by rememberSaveable {
+        mutableStateOf(getUpdateCurrentVersionOverrideForTesting(context))
+    }
     var showUiModeDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeScreenDialog by rememberSaveable { mutableStateOf(false) }
     var showMeterStyleDialog by rememberSaveable { mutableStateOf(false) }
@@ -161,6 +175,8 @@ fun SettingsScreen(
         MeterStyleMode.FAITHFUL -> stringResource(R.string.settings_meter_style_faithful_title)
     }
     val intDevBuild = rememberSaveable { isIntDevBuild() }
+    val installedVersion = remember(context) { installedVersionName(context) }
+    val updateDeveloperAvailable = remember(installedVersion) { isUpdateDeveloperOptionsAvailable(installedVersion) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var notificationAccessGranted by remember {
         mutableStateOf(MediaSessionPlaybackGate.hasNotificationAccess(context))
@@ -451,38 +467,81 @@ fun SettingsScreen(
                 }
             }
 
-            if (intDevBuild) {
+            if (intDevBuild || updateDeveloperAvailable) {
                 SettingsCategory(
                     title = stringResource(R.string.settings_category_developer)
                 ) {
-                    item("settings_experimental_features_title") {
-                        SettingsNavigationItem(
-                            title = stringResource(R.string.settings_experimental_features_title),
-                            summary = stringResource(R.string.settings_experimental_features_desc),
-                            onClick = onExperimentalFeatures
-                        )
+                    if (intDevBuild) {
+                        item("settings_experimental_features_title") {
+                            SettingsNavigationItem(
+                                title = stringResource(R.string.settings_experimental_features_title),
+                                summary = stringResource(R.string.settings_experimental_features_desc),
+                                onClick = onExperimentalFeatures
+                            )
+                        }
                     }
-                    item("about_update_test_mode_title") {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.about_update_test_mode_title),
-                            summary = stringResource(R.string.about_update_test_mode_desc),
-                            checked = localShowLatestForTesting,
-                            onCheckedChange = { enabled ->
-                                localShowLatestForTesting = enabled
-                                setShowLatestReleaseForTestingEnabled(context, enabled)
+                    if (updateDeveloperAvailable) {
+                        item("about_update_test_mode_title") {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.about_update_test_mode_title),
+                                summary = stringResource(R.string.about_update_test_mode_desc),
+                                checked = localShowLatestForTesting,
+                                onCheckedChange = { enabled ->
+                                    localShowLatestForTesting = enabled
+                                    setShowLatestReleaseForTestingEnabled(context, enabled)
+                                }
+                            )
+                        }
+                        item("about_update_ignore_interval_test_title") {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.about_update_ignore_interval_test_title),
+                                summary = stringResource(R.string.about_update_ignore_interval_test_desc),
+                                checked = localIgnoreCheckIntervalForTesting,
+                                onCheckedChange = { enabled ->
+                                    localIgnoreCheckIntervalForTesting = enabled
+                                    setUpdateCheckIntervalIgnoredForTesting(context, enabled)
+                                }
+                            )
+                        }
+                        item("about_update_ignore_ignored_versions_test_title") {
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.about_update_ignore_ignored_versions_test_title),
+                                summary = stringResource(R.string.about_update_ignore_ignored_versions_test_desc),
+                                checked = localIgnoreIgnoredVersionsForTesting,
+                                onCheckedChange = { enabled ->
+                                    localIgnoreIgnoredVersionsForTesting = enabled
+                                    setIgnoredVersionsBypassedForTesting(context, enabled)
+                                }
+                            )
+                        }
+                        item("about_update_current_version_override_test_title") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.about_update_current_version_override_test_title),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    text = stringResource(R.string.about_update_current_version_override_test_desc, installedVersion),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = localCurrentVersionOverrideForTesting,
+                                    onValueChange = { value ->
+                                        localCurrentVersionOverrideForTesting = value
+                                        setUpdateCurrentVersionOverrideForTesting(context, value)
+                                    },
+                                    singleLine = true,
+                                    placeholder = { Text(installedVersion) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                        )
-                    }
-                    item("about_update_ignore_interval_test_title") {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.about_update_ignore_interval_test_title),
-                            summary = stringResource(R.string.about_update_ignore_interval_test_desc),
-                            checked = localIgnoreCheckIntervalForTesting,
-                            onCheckedChange = { enabled ->
-                                localIgnoreCheckIntervalForTesting = enabled
-                                setUpdateCheckIntervalIgnoredForTesting(context, enabled)
-                            }
-                        )
+                        }
                     }
                 }
             }

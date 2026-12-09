@@ -1,5 +1,7 @@
 package jp.linkserver.glyphvisualizer.ui
 
+import jp.linkserver.goldy.compose.notificationStatus
+
 import jp.linkserver.glyphvisualizer.TrickuildMetadata
 
 import android.content.Context
@@ -100,7 +102,6 @@ fun AboutScreen(
     var showChannelDialog by remember { mutableStateOf(false) }
     var showVersionDetailsDialog by remember { mutableStateOf(false) }
     var manualCheckInProgress by remember { mutableStateOf(false) }
-    var manualCheckOutcome by remember { mutableStateOf<CheckOutcome?>(null) }
     var logExists by remember { mutableStateOf(AppLogger.exists()) }
     var showClearLogConfirmation by remember { mutableStateOf(false) }
     val repositoryUrl = stringResource(R.string.about_support_site_url)
@@ -108,26 +109,19 @@ fun AboutScreen(
     val availableUpdate = updateState.availableUpdate
     val canOpenUpdate = availableUpdate != null || hasSavedUpdate
     val checkingUpdates = manualCheckInProgress || updateState.checking
-    val updateOutcome = manualCheckOutcome ?: updateState.lastOutcome
-    val updateStatus = when {
-        checkingUpdates -> stringResource(R.string.about_update_checking)
-        updateOutcome is CheckOutcome.Failure || updateOutcome is CheckOutcome.Throttled ||
-            updateOutcome == CheckOutcome.UnsupportedVersion ->
-            stringResource(R.string.goldy_update_failed)
-        updateOutcome is CheckOutcome.Incomplete -> stringResource(R.string.goldy_update_incomplete)
-        availableUpdate != null -> stringResource(R.string.about_update_available, availableUpdate.release.tag)
-        hasSavedUpdate -> stringResource(R.string.goldy_update_idle)
-        updateOutcome == CheckOutcome.UpToDate || updateOutcome == CheckOutcome.NoEligibleRelease ||
-            updateOutcome == CheckOutcome.NoPublishedReleases -> stringResource(R.string.about_update_latest)
-        else -> stringResource(R.string.about_update_not_checked)
-    }
+    val updateOutcome = updateState.lastOutcome
+    val labels = goldyNotificationStrings()
+    val updateStatus = notificationStatus(updateState.copy(checking = checkingUpdates), labels.copy(
+        available = availableUpdate?.let { stringResource(R.string.about_update_available, it.release.tag) } ?: labels.available,
+        idle = stringResource(if (hasSavedUpdate) R.string.goldy_update_idle else R.string.about_update_not_checked)
+    ))
 
     fun startUpdateCheck() {
         if (checkingUpdates) return
         manualCheckInProgress = true
         scope.launch {
             try {
-                manualCheckOutcome = onCheckForUpdates()
+                onCheckForUpdates()
             } finally {
                 manualCheckInProgress = false
             }

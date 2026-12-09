@@ -47,19 +47,25 @@ class AppUpdates private constructor(context: Context) {
             initialized=true
         }
     }
+    private var refreshJob: Job? = null
+    internal fun settingsChanged() {
+        refreshJob?.cancel()
+        refreshJob = command { syncOptions() }
+    }
+    private suspend fun syncOptions() = gate.withLock { engine.updateOptions(updateOptions(app)) }
     internal suspend fun restoreCachedState() = initialize()
     suspend fun check(force: Boolean=false): CheckOutcome = try {
-        initialize(); engine.updateOptions(updateOptions(app)); hostFailure.value=null
+        initialize(); syncOptions(); hostFailure.value=null
         engine.check(if(force) CheckTrigger.Manual else CheckTrigger.Automatic).also {
             if(host.getString("hidden_banner_tag",null)?.equals(engine.state.value.notificationUpdate?.release?.tag,true)==true) engine.hideBanner()
         }
     } catch(cancel: CancellationException) { throw cancel }
     catch(error: Exception) { CheckOutcome.Failure(GoldyError.Storage).also { hostFailure.value=it } }
-    private fun command(action: suspend () -> Unit) { scope.launch {
+    private fun command(action: suspend () -> Unit) = scope.launch {
         try { initialize(); action(); hostFailure.value=null }
         catch(cancel: CancellationException) { throw cancel }
         catch(error: Exception) { hostFailure.value=CheckOutcome.Failure(GoldyError.Storage) }
-    } }
+    }
     fun hideBanner() { command {
         initialize(); val tag=engine.state.value.notificationUpdate?.release?.tag; engine.hideBanner()
         withContext(Dispatchers.IO) { kotlin.check(host.edit().putString("hidden_banner_tag",tag).commit()) }

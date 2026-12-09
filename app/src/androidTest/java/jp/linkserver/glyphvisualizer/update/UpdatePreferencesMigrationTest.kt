@@ -8,6 +8,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UpdatePreferencesMigrationTest {
+    @Test fun legacyTransferCanBeResumedWithUnknownHistoryCompleteness() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
+        val original = selfApkCandidate(app)
+        val snapshot = org.json.JSONObject(UpdateTransferSnapshot.encode(original))
+        snapshot.remove("catalogComplete")
+        assertEquals(original.copy(catalogComplete = false), UpdateTransferSnapshot.decode(snapshot.toString()))
+        for (complete in listOf(false, true)) {
+            val candidate = original.copy(catalogComplete = complete)
+            assertEquals(candidate, UpdateTransferSnapshot.decode(UpdateTransferSnapshot.encode(candidate)))
+        }
+    }
+
     @Test(timeout = 60_000) fun legacyIgnoreAndRealAutomaticSettingSurviveIdempotentMigration() = runBlocking<Unit> {
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         assertTrue(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk", true))

@@ -6,8 +6,11 @@ import jp.linkserver.goldy.*
 /** APK distribution only. Capture, MediaProjection, Glyph/Matrix and tile services are independent. */
 internal object ApkUpdateProfile {
     val repository = GitHubRepository("Link2011-Act2", "GlyphBarty")
-    val policy = UpdatePolicies.glyphBarty()
-    val selection = ApkSelectionPolicies.GlyphBarty
+    val selection = ApkSelectionPolicies.singleOrMatching { it.name.startsWith("glyphbarty_", ignoreCase = true) }
+    val policy = UpdatePolicy(
+        id = "glyph-barty-v3",
+        apkSelection = selection
+    )
     const val ACTION_VIEW_TRANSFER = "jp.linkserver.glyphvisualizer.VIEW_APK_UPDATE"
     const val JOB_ID = 0x4741504b
     const val NOTIFICATION_ID = 0x4741504b

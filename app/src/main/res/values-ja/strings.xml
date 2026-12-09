@@ -29,10 +29,14 @@
     <string name="about_update_checking">GitHub Releases を確認しています…</string>
     <string name="about_update_latest">最新バージョンです</string>
     <string name="about_update_available">新しいバージョンがあります: %1$s</string>
-    <string name="about_update_test_mode_title">テスト: 最新 Release を表示</string>
-    <string name="about_update_test_mode_desc">一時的に、GitHub の最新 Release を新しいアップデートとして扱います。</string>
-    <string name="about_update_ignore_interval_test_title">テスト: 1日1回制限を無視</string>
-    <string name="about_update_ignore_interval_test_desc">一時的に、GitHub Releases の自動確認で1日1回の制限を無視します。</string>
+    <string name="about_update_test_mode_title">テスト: バージョン比較を無視</string>
+    <string name="about_update_test_mode_desc">条件を満たす最高バージョンのReleaseを、同じまたは古いバージョンでも更新候補にします。</string>
+    <string name="about_update_ignore_interval_test_title">テスト: 自動確認の間隔を無視</string>
+    <string name="about_update_ignore_interval_test_desc">自動確認時のキャッシュ有効期間を無視します（レート制限は維持されます）。</string>
+    <string name="about_update_ignore_ignored_versions_test_title">テスト: 無視済みバージョンも通知</string>
+    <string name="about_update_ignore_ignored_versions_test_desc">無視設定されたバージョンも更新通知の対象にします。</string>
+    <string name="about_update_current_version_override_test_title">テスト: 比較用の現在バージョンを上書き</string>
+    <string name="about_update_current_version_override_test_desc">更新判定の比較に使う現在バージョンを一時的に変更します（実際: %1$s）。</string>
     <string name="update_release_notes_title">リリースノート</string>
     <string name="update_release_notes_empty">このバージョンのリリースノートはありません。</string>
     <string name="about_known_issues_title">既知の問題</string>
@@ -613,4 +617,6 @@
     <string name="settings_matrix_recovery_test_c_desc">無音時にturnOff()を呼び、closeAppMatrix()を呼ばずにセッションを保持します。</string>
     <string name="settings_matrix_recovery_test_d_title">D：closeAppMatrixのみ</string>
     <string name="settings_matrix_recovery_test_d_desc">消灯時は黒フレームを送信し、標準の解放期限にcloseAppMatrix()で解放します。turnOff()は呼びません。SDKが消灯を反映しない場合は表示が残る可能性があります。明示的な停止では標準の完全解放を行います。</string>
+    <string name="about_update_no_releases">公開されたリリースはありません</string>
+    <string name="about_update_no_eligible">このチャンネルの更新はありません</string>
 </resources>

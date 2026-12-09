@@ -29,10 +29,14 @@
     <string name="about_update_checking">Checking GitHub Releases…</string>
     <string name="about_update_latest">Up to date</string>
     <string name="about_update_available">New version available: %1$s</string>
-    <string name="about_update_test_mode_title">Test: show latest Release</string>
-    <string name="about_update_test_mode_desc">Temporarily treats the latest GitHub Release as an update even when it is not newer.</string>
-    <string name="about_update_ignore_interval_test_title">Test: ignore daily check limit</string>
-    <string name="about_update_ignore_interval_test_desc">Temporarily ignores the daily limit for automatic GitHub Releases checks.</string>
+    <string name="about_update_test_mode_title">Test: ignore version comparison</string>
+    <string name="about_update_test_mode_desc">Allows selecting the highest eligible release as an update even when it is not newer.</string>
+    <string name="about_update_ignore_interval_test_title">Test: ignore check interval</string>
+    <string name="about_update_ignore_interval_test_desc">Ignores the automatic check cache interval without bypassing rate limits.</string>
+    <string name="about_update_ignore_ignored_versions_test_title">Test: notify ignored versions</string>
+    <string name="about_update_ignore_ignored_versions_test_desc">Includes versions previously marked as ignored in update notifications.</string>
+    <string name="about_update_current_version_override_test_title">Test: override current version</string>
+    <string name="about_update_current_version_override_test_desc">Temporarily uses this version for update comparison (installed: %1$s).</string>
     <string name="update_release_notes_title">Release notes</string>
     <string name="update_release_notes_empty">No release notes were provided for this version.</string>
     <string name="about_known_issues_title">Known issues</string>
@@ -613,4 +617,6 @@
     <string name="settings_matrix_recovery_test_c_desc">Call turnOff() during silence and keep the session without calling closeAppMatrix().</string>
     <string name="settings_matrix_recovery_test_d_title">D: closeAppMatrix only</string>
     <string name="settings_matrix_recovery_test_d_desc">Send a black frame at blackout, then release with closeAppMatrix() at the standard release deadline, without turnOff(). Pixels may remain visible if the SDK does not clear them. Explicit Stop uses the standard full release.</string>
+    <string name="about_update_no_releases">No releases have been published yet.</string>
+    <string name="about_update_no_eligible">No releases match this update channel.</string>
 </resources>
