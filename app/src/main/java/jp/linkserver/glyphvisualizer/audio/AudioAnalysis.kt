@@ -1,5 +1,6 @@
 package jp.linkserver.glyphvisualizer.audio
 
+/** Published arrays are snapshots. Capture workers must never reuse them as scratch buffers. */
 data class AudioAnalysisFrame(
     val level: Float,
     val peak: Float,
@@ -15,20 +16,23 @@ data class AudioAnalysisFrame(
     val rightWaveformSamples: FloatArray
 )
 
-typealias AudioLevelCallback = (
-    level: Float,
-    peak: Float,
-    lowEnergy: Float,
-    highEnergy: Float,
-    leftLevel: Float,
-    rightLevel: Float,
-    spectrumBands: FloatArray,
-    spectrumRawPeak: Float,
-    phone4aBaseBandLevel: Float,
-    waveformSamples: FloatArray,
-    leftWaveformSamples: FloatArray,
-    rightWaveformSamples: FloatArray
-) -> Unit
+/** Keep the scalar arguments primitive on the audio-to-render path. */
+fun interface AudioLevelCallback {
+    operator fun invoke(
+        level: Float,
+        peak: Float,
+        lowEnergy: Float,
+        highEnergy: Float,
+        leftLevel: Float,
+        rightLevel: Float,
+        spectrumBands: FloatArray,
+        spectrumRawPeak: Float,
+        phone4aBaseBandLevel: Float,
+        waveformSamples: FloatArray,
+        leftWaveformSamples: FloatArray,
+        rightWaveformSamples: FloatArray
+    )
+}
 
 internal fun AudioAnalysisFrame.deliverTo(callback: AudioLevelCallback) {
     callback(

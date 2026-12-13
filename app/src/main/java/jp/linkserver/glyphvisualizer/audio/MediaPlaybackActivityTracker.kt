@@ -21,6 +21,15 @@ internal class MediaPlaybackActivityTracker(
         val events: List<Event> = emptyList(),
     )
 
+    private val playing = Result(allowed = true)
+    private val inactive = Result(allowed = false)
+
+    private fun result(allowed: Boolean, events: List<Event>): Result = when {
+        events.isNotEmpty() -> Result(allowed, events)
+        allowed -> playing
+        else -> inactive
+    }
+
     var lastMediaPlaybackActive: Boolean = false
         private set
 
@@ -43,10 +52,10 @@ internal class MediaPlaybackActivityTracker(
         openReelNonPlayingSessionActive: Boolean,
         openReelMotionPaused: Boolean = false,
     ): Result {
-        val events = mutableListOf<Event>()
+        var events = emptyList<Event>()
 
         if (!rawMediaPlaybackActive) {
-            clearOpenReelPausedHold(events)
+            if (clearOpenReelPausedHold()) events += Event.OPEN_REEL_PAUSED_HOLD_CLEARED
             if (allowPaused && lastMediaPlaybackActive) {
                 if (openReelMediaSessionMissingSinceMs == 0L) {
                     openReelMediaSessionMissingSinceMs = nowMs
@@ -61,7 +70,7 @@ internal class MediaPlaybackActivityTracker(
                         openReelGraceKeepAliveLogged = true
                         events += Event.OPEN_REEL_GRACE_KEEPING_ALIVE
                     }
-                    return Result(allowed = true, events = events)
+                    return result(allowed = true, events = events)
                 }
 
                 clearOpenReelGrace()
@@ -74,7 +83,7 @@ internal class MediaPlaybackActivityTracker(
             clearOpenReelGrace()
             lastMediaPlaybackActive = false
             mediaPlaybackResumeCandidateAtMs = 0L
-            return Result(allowed = false)
+            return inactive
         }
 
         if (allowPaused &&
@@ -87,7 +96,7 @@ internal class MediaPlaybackActivityTracker(
 
         if (allowPaused && openReelMotionPaused) {
             if (openReelPausedHoldExpired) {
-                return Result(allowed = false, events = events)
+                return result(allowed = false, events = events)
             }
             if (openReelPausedSinceMs == 0L) {
                 openReelPausedSinceMs = nowMs
@@ -103,10 +112,10 @@ internal class MediaPlaybackActivityTracker(
             }
             lastMediaPlaybackActive = true
             mediaPlaybackResumeCandidateAtMs = 0L
-            return Result(allowed = true, events = events)
+            return result(allowed = true, events = events)
         }
 
-        clearOpenReelPausedHold(events)
+        if (clearOpenReelPausedHold()) events += Event.OPEN_REEL_PAUSED_HOLD_CLEARED
         if (allowPaused && openReelNonPlayingSessionActive) {
             lastMediaPlaybackActive = true
             mediaPlaybackResumeCandidateAtMs = 0L
@@ -123,7 +132,7 @@ internal class MediaPlaybackActivityTracker(
             mediaPlaybackResumeCandidateAtMs = 0L
         }
 
-        return Result(allowed = lastMediaPlaybackActive, events = events)
+        return result(allowed = lastMediaPlaybackActive, events = events)
     }
 
     fun reset() {
@@ -143,10 +152,9 @@ internal class MediaPlaybackActivityTracker(
         openReelGraceKeepAliveLogged = false
     }
 
-    private fun clearOpenReelPausedHold(events: MutableList<Event>) {
-        if (openReelPausedSinceMs != 0L || openReelPausedHoldExpired) {
-            events += Event.OPEN_REEL_PAUSED_HOLD_CLEARED
-        }
+    private fun clearOpenReelPausedHold(): Boolean {
+        val hadHold = openReelPausedSinceMs != 0L || openReelPausedHoldExpired
         clearOpenReelPausedHoldState()
+        return hadHold
     }
 }

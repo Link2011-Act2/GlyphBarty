@@ -8,6 +8,45 @@ import kotlin.math.roundToInt
 
 class LightRenderingTest {
     @Test
+    fun channelOrderMatchesPhysicalRangesEvenWhenClippedOrEmpty() {
+        for (range in listOf(3..2, 0..0, -2..7, 3..18, 25..32)) {
+            for (reverse in listOf(false, true)) {
+                val channels = if (reverse) range.reversed().toList() else range.toList()
+                val colors = IntArray(30)
+                val expected = IntArray(30)
+                for ((index, channel) in channels.withIndex()) {
+                    if (channel in expected.indices) {
+                        expected[channel] = when {
+                            index < 4 -> 4095
+                            index == 4 -> 777
+                            else -> 0
+                        }
+                    }
+                }
+                LightPatternRenderer.renderLinear(colors, range, SignalScale(4, 777), reverse, 4095)
+                assertArrayEquals(expected, colors)
+            }
+        }
+    }
+
+    @Test
+    fun centerLayoutsKeepOddEvenAndOffsetD1ChannelsSeparate() {
+        val odd = LightCenterLayout(3..7)
+        assertEquals(listOf(listOf(5), listOf(4, 6), listOf(3, 7)), odd.slots(false))
+        val even = LightCenterLayout(7..12)
+        assertEquals(listOf(listOf(7, 12), listOf(8, 11), listOf(9, 10)), even.slots(true))
+        val d1 = LightCenterLayout(25..32, singleCenter = 28)
+        val expected = listOf(listOf(28), listOf(27, 29), listOf(26, 30), listOf(25, 31))
+        assertEquals(expected, d1.slots(false))
+        assertEquals(expected.reversed(), d1.slots(true))
+        val phone1 = LightCenterLayout(7..14, singleCenter = 11)
+        val phone2 = LightCenterLayout(25..32, singleCenter = 29)
+        assertEquals(listOf(listOf(8, 14), listOf(9, 13), listOf(10, 12), listOf(11)), phone1.slots(true))
+        assertEquals(listOf(listOf(26, 32), listOf(27, 31), listOf(28, 30), listOf(29)), phone2.slots(true))
+        assertTrue(LightCenterLayout(1..0).slots(false).isEmpty())
+    }
+
+    @Test
     fun meterScaling_preservesFullAndPartialSlotMath() {
         assertEquals(
             SignalScale(fullSlots = 2, edgeBrightness = 2048),

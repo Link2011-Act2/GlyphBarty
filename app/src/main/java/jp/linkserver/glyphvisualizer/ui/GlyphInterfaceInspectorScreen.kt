@@ -62,6 +62,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import jp.linkserver.glyphvisualizer.GlyphDeviceCatalog
 import jp.linkserver.glyphvisualizer.GlyphControllerFamily
 import jp.linkserver.glyphvisualizer.R
@@ -174,33 +178,33 @@ fun GlyphInterfaceInspectorScreen(
         { frame: GlyphAnalysisFrame? -> liveAnalysisFrame = frame }
     }
 
-    DisposableEffect(inputMode, frameListener) {
+    LifecycleStartEffect(inputMode) {
         if (inputMode == GlyphInspectorInputMode.LIVE_MIRROR) {
             GlyphPreviewFrameStore.register(frameListener)
-        }
-        onDispose {
-            GlyphPreviewFrameStore.unregister(frameListener)
-        }
-    }
-
-    DisposableEffect(inputMode, analysisFrameListener) {
-        if (inputMode == GlyphInspectorInputMode.LIVE_VIRTUAL) {
+        } else if (inputMode == GlyphInspectorInputMode.LIVE_VIRTUAL) {
             GlyphAnalysisFrameStore.register(analysisFrameListener)
         }
-        onDispose {
-            GlyphAnalysisFrameStore.unregister(analysisFrameListener)
+        onStopOrDispose {
+            if (inputMode == GlyphInspectorInputMode.LIVE_MIRROR) {
+                GlyphPreviewFrameStore.unregister(frameListener)
+            } else if (inputMode == GlyphInspectorInputMode.LIVE_VIRTUAL) {
+                GlyphAnalysisFrameStore.unregister(analysisFrameListener)
+            }
         }
     }
 
-    LaunchedEffect(inputMode, frozenFrame, matrixProfile) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, inputMode, frozenFrame, matrixProfile) {
         if (
             (inputMode == GlyphInspectorInputMode.MANUAL || inputMode == GlyphInspectorInputMode.SWEEP ||
                 (inputMode == GlyphInspectorInputMode.LIVE_VIRTUAL && matrixProfile)) &&
             (frozenFrame == null || inputMode == GlyphInspectorInputMode.LIVE_VIRTUAL)
         ) {
-            while (true) {
-                virtualTimestampMs = SystemClock.elapsedRealtime()
-                delay(33L)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    virtualTimestampMs = SystemClock.elapsedRealtime()
+                    delay(33L)
+                }
             }
         }
     }
@@ -227,13 +231,15 @@ fun GlyphInterfaceInspectorScreen(
         inputMode == GlyphInspectorInputMode.MANUAL ||
         inputMode == GlyphInspectorInputMode.SWEEP
     ) {
-        inspectorSyntheticAnalysisFrame(virtualTimestampMs, virtualLevel)
+        remember(virtualTimestampMs, virtualLevel) {
+            inspectorSyntheticAnalysisFrame(virtualTimestampMs, virtualLevel)
+        }
     } else {
         null
     }
     val virtualAnalysisFrame = when (inputMode) {
         GlyphInspectorInputMode.LIVE_VIRTUAL -> liveAnalysisFrame ?: if (matrixProfile) {
-            inspectorSyntheticAnalysisFrame(virtualTimestampMs, 0f)
+            remember(virtualTimestampMs) { inspectorSyntheticAnalysisFrame(virtualTimestampMs, 0f) }
         } else null
         GlyphInspectorInputMode.MANUAL,
         GlyphInspectorInputMode.SWEEP -> syntheticAnalysisFrame
@@ -372,7 +378,7 @@ fun GlyphInterfaceInspectorScreen(
                     tuningDynamicsSupported = tuningDynamicsSupported,
                     showChannelLabels = showChannelLabels,
                     frozen = frozenFrame != null,
-                    canFreeze = currentFrame != null,
+                    canFreeze = displayedFrame != null,
                     onInputModeChanged = { mode ->
                         inputModeName = mode.name
                         titleReplayRequest = 0
@@ -467,8 +473,12 @@ private fun inspectorSyntheticAnalysisFrame(
         phaseOffset = 0.45f
     )
     val half = (spectrum.size / 2).coerceAtLeast(1)
-    val lowEnergy = spectrum.take(half).maxOrNull() ?: 0f
-    val highEnergy = spectrum.drop(half).maxOrNull() ?: 0f
+    var lowEnergy = 0f
+    var highEnergy = 0f
+    for (i in spectrum.indices) {
+        if (i < half) lowEnergy = maxOf(lowEnergy, spectrum[i])
+        else highEnergy = maxOf(highEnergy, spectrum[i])
+    }
     return GlyphAnalysisFrame(
         timestampMs = timestampMs,
         level = level,
@@ -1337,7 +1347,10 @@ private fun GlyphLightsFrameContent(
                     )
                 }
 
-                lightChannelGroups(frame.physicalDeviceProfile, brightness.size).forEach { group ->
+                val groups = remember(frame.physicalDeviceProfile, brightness.size) {
+                    lightChannelGroups(frame.physicalDeviceProfile, brightness.size)
+                }
+                groups.forEach { group ->
                     GlyphChannelGroupRow(
                         group = group,
                         brightness = brightness,
@@ -1489,6 +1502,7 @@ private fun GlyphMatrixFrameCanvas(
     val heights = remember(frame.physicalDeviceProfile, matrixSize) {
         GlyphMatrixPreviewGeometry.columnHeights(frame.physicalDeviceProfile, matrixSize)
     }
+    val colors = remember { Array(256) { lerp(Color(0xFF242424), Color.White, it / 255f) } }
     Canvas(modifier = modifier) {
         if (matrixSize <= 0) return@Canvas
         val cellSize = min(size.width, size.height) / matrixSize
@@ -1503,10 +1517,8 @@ private fun GlyphMatrixFrameCanvas(
                 val columnTop = (matrixSize - columnHeight) / 2
                 if (y !in columnTop until columnTop + columnHeight) continue
                 val value = frame.pixels.getOrElse(y * matrixSize + x) { 0 }.coerceIn(0, 255)
-                val ratio = value / 255f
-                val color = lerp(Color(0xFF242424), Color.White, ratio)
                 drawRoundRect(
-                    color = color,
+                    color = colors[value],
                     topLeft = Offset(
                         x = startX + x * cellSize + gap / 2f,
                         y = startY + y * cellSize + gap / 2f

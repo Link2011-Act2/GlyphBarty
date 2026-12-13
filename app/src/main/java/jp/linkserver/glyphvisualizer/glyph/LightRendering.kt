@@ -3,6 +3,25 @@ package jp.linkserver.glyphvisualizer.glyph
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+internal val IntRange.channelCount: Int
+    get() = if (isEmpty()) 0 else last - first + 1
+
+internal fun IntRange.channelAt(index: Int, reversed: Boolean): Int =
+    if (reversed) last - index else first + index
+
+/** D1 can have a single physical centre even when the range has an even length. */
+internal class LightCenterLayout(val range: IntRange, val singleCenter: Int? = null) {
+    private val right = singleCenter ?: (range.first + range.channelCount / 2)
+    private val left = if (singleCenter == null && range.channelCount % 2 == 0) right - 1 else right
+    private val pairs = if (range.isEmpty()) -1 else minOf(left - range.first, range.last - right)
+    private val normal = List(pairs + 1) { distance ->
+        if (left == right && distance == 0) listOf(left) else listOf(left - distance, right + distance)
+    }
+    private val reversed = normal.asReversed()
+
+    fun slots(reverse: Boolean): List<List<Int>> = if (reverse) reversed else normal
+}
+
 internal data class SignalScale(
     val fullSlots: Int,
     val edgeBrightness: Int
@@ -78,12 +97,13 @@ internal object LightPatternRenderer {
         reverseDirection: Boolean,
         fullBrightness: Int
     ) {
-        val channels = if (reverseDirection) range.reversed().toList() else range.toList()
-        channels.forEachIndexed { index, channel ->
+        val count = range.channelCount
+        for (index in 0 until count) {
+            val channel = range.channelAt(index, reverseDirection)
             val brightness = SignalScalingPipeline.brightnessForSlot(
                 index = index,
                 fullSlots = scale.fullSlots,
-                slotCount = channels.size,
+                slotCount = count,
                 edgeBrightness = scale.edgeBrightness,
                 fullBrightness = fullBrightness
             )
@@ -100,7 +120,7 @@ internal object LightPatternRenderer {
         fullBrightness: Int,
         allowedRange: IntRange? = null
     ) {
-        slots.forEachIndexed { index, channels ->
+        for (index in slots.indices) {
             val brightness = SignalScalingPipeline.brightnessForSlot(
                 index = index,
                 fullSlots = scale.fullSlots,
@@ -108,7 +128,9 @@ internal object LightPatternRenderer {
                 edgeBrightness = scale.edgeBrightness,
                 fullBrightness = fullBrightness
             )
-            channels.forEach { channel ->
+            val channels = slots[index]
+            for (offset in channels.indices) {
+                val channel = channels[offset]
                 if (
                     brightness > 0 &&
                     channel in colors.indices &&

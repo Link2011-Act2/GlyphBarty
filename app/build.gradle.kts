@@ -6,7 +6,7 @@ plugins {
 }
 
 
-val appVersionName = "2.2.0-Release"
+val appVersionName = "2.2.1-Release"
 
 trickuild {
     codename.set("Epica")

@@ -2,6 +2,7 @@ package jp.linkserver.glyphvisualizer
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import jp.linkserver.glyphvisualizer.glyph.GlyphDeviceProfile
 import jp.linkserver.glyphvisualizer.glyph.GlyphPatternRegistry
 import jp.linkserver.glyphvisualizer.glyph.GlyphVisualTuningKey
@@ -200,6 +201,33 @@ class SettingsPreferencesCharacterizationTest {
             source.oscilloscopeAutoTimeAxisEnabled,
             imported.oscilloscopeAutoTimeAxisEnabled
         )
+    }
+
+    @Test
+    fun read_sharesOneNumericSnapshotAcrossLegacyAndCurrentValues() {
+        val stored = preferences()
+        stored.edit()
+            .putString("default_output_latency_preset_id", "latency_preset_1")
+            .putString("bluetooth_latency_preset_id", "latency_preset_2")
+            .putInt("latency_preset_1_ms", 48)
+            .putString("latency_preset_2_ms", "90.5")
+            .putFloat("latency_ms", 32f)
+            .commit()
+        val counted = object : SharedPreferences by stored {
+            var reads = 0
+            override fun getAll(): MutableMap<String, *> {
+                reads++
+                return stored.all
+            }
+        }
+        val settings = PersistedSettingsPreferenceCodec.read(counted)
+        assertEquals(1, counted.reads)
+        assertFloatEquals(48f, settings.defaultOutputLatencyMs)
+        assertFloatEquals(90.5f, settings.bluetoothLatencyMs)
+        assertFloatEquals(32f, settings.latencyMs)
+        stored.edit().putInt("latency_preset_1_ms", 59).commit()
+        assertFloatEquals(59f, PersistedSettingsPreferenceCodec.read(counted).defaultOutputLatencyMs)
+        assertEquals(2, counted.reads)
     }
 
     @Test

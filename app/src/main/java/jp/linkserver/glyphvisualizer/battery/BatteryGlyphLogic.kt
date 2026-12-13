@@ -25,9 +25,10 @@ internal object BatteryGlyphLogic {
         litChannelCount: Int
     ): IntArray {
         val frame = IntArray(spec.frameChannelCount)
-        spec.orderedChannels
-            .take(litChannelCount.coerceIn(0, spec.orderedChannels.size))
-            .forEach { channel -> frame[channel] = MAX_BRIGHTNESS }
+        val count = litChannelCount.coerceIn(0, spec.orderedChannels.size)
+        for (index in 0 until count) {
+            frame[spec.orderedChannels[index]] = MAX_BRIGHTNESS
+        }
         return frame
     }
 }

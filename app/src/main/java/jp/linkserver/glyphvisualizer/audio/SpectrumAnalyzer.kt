@@ -28,95 +28,152 @@ object SpectrumAnalyzer {
         bandCount: Int,
         minFreqHz: Float = 40f,
         rangeLowHz: Float = 60f,
-        rangeHighHz: Float = 120f
+        rangeHighHz: Float = 120f,
+        sampleCount: Int = samples.size,
+        sampleStride: Int = 1
     ): AnalysisResult {
-        if (samples.size < 64 || bandCount <= 0 || sampleRateHz <= 0) {
-            return AnalysisResult(
-                bands = FloatArray(bandCount.coerceAtLeast(0)),
-                rawPeak = 0f,
-                normalizedRangePeak = 0f,
-                rangePeak = 0f
-            )
+        require(sampleCount in 0..samples.size && sampleStride > 0)
+        // Decimation used to copy exactly floor(count / stride) samples, then take the last n.
+        val count = sampleCount / sampleStride
+        val bands = FloatArray(bandCount.coerceAtLeast(0))
+        if (count < 64 || bandCount <= 0 || sampleRateHz <= 0) {
+            return AnalysisResult(bands, 0f, 0f, 0f)
+        }
+        val plan = when {
+            count >= 256 -> fft256
+            count >= 128 -> fft128
+            else -> fft64
+        }
+        val work = workspace.get()!!
+        if (!plan.transform(samples, (count - plan.n) * sampleStride, sampleStride, work)) {
+            return AnalysisResult(bands, 0f, 0f, 0f)
         }
 
-        val n = highestPowerOfTwo(samples.size.coerceAtMost(256))
-        val start = samples.size - n
-        val magnitudes = FloatArray(n / 2)
-
-        // Hann window + naive DFT (n<=256 に制限して計算量を抑える)
-        for (k in 1 until n / 2) {
-            var re = 0.0
-            var im = 0.0
-            for (i in 0 until n) {
-                val w = 0.5 - 0.5 * cos((2.0 * Math.PI * i) / (n - 1).coerceAtLeast(1))
-                val s = samples[start + i] * w
-                val phase = (2.0 * Math.PI * k * i) / n
-                re += s * cos(phase)
-                im -= s * sin(phase)
-            }
-            magnitudes[k] = (sqrt(re * re + im * im) / n).toFloat()
+        val layout = work.layout?.takeIf {
+            it.n == plan.n && it.sampleRateHz == sampleRateHz && it.bandCount == bandCount &&
+                it.minFreqHz == minFreqHz && it.rangeLowHz == rangeLowHz && it.rangeHighHz == rangeHighHz
+        } ?: BandLayout(plan.n, sampleRateHz, bandCount, minFreqHz, rangeLowHz, rangeHighHz).also {
+            // Do not retain arbitrarily large layouts supplied by one-off callers.
+            if (bandCount <= MAX_SIZE) work.layout = it
         }
-
-        val nyquist = sampleRateHz / 2f
-        val safeMin = minFreqHz.coerceAtLeast(20f)
-        val safeMax = nyquist.coerceAtLeast(safeMin + 1f)
-        val ratio = (safeMax / safeMin).coerceAtLeast(1.0001f)
-
-        val bands = FloatArray(bandCount)
         var maxBand = 0f
-        for (band in 0 until bandCount) {
-            val f0 = safeMin * ratio.pow(band / bandCount.toFloat())
-            val f1 = safeMin * ratio.pow((band + 1f) / bandCount.toFloat())
-            val k0 = ((f0 / sampleRateHz) * n).toInt().coerceIn(1, magnitudes.lastIndex)
-            val k1 = ((f1 / sampleRateHz) * n).toInt().coerceIn(k0, magnitudes.lastIndex)
-
-            var sum = 0f
-            var count = 0
-            for (k in k0..k1) {
-                sum += magnitudes[k]
-                count++
-            }
-            val avg = if (count > 0) sum / count else 0f
-            // 見た目用に軽く圧縮
-            val v = sqrt(avg.coerceAtLeast(0f))
-            bands[band] = v
-            if (v > maxBand) maxBand = v
-        }
-
         var rangePeak = 0f
-        val targetLow = minOf(rangeLowHz, rangeHighHz).coerceAtLeast(safeMin)
-        val targetHigh = maxOf(rangeLowHz, rangeHighHz).coerceAtMost(safeMax)
-
-        for (band in 0 until bandCount) {
-            val f0 = safeMin * ratio.pow(band / bandCount.toFloat())
-            val f1 = safeMin * ratio.pow((band + 1f) / bandCount.toFloat())
-            val overlapsTarget = f1 > targetLow && f0 < targetHigh
-            if (overlapsTarget && bands[band] > rangePeak) {
-                rangePeak = bands[band]
+        for (band in bands.indices) {
+            val first = layout.bins[band]
+            val last = layout.bins[band + 1]
+            // Adjacent bass bands often cover the very same single bin.
+            val value = if (first == last && band > 0 && layout.bins[band - 1] == first) {
+                bands[band - 1]
+            } else {
+                var sum = 0f
+                for (k in first..last) sum += work.magnitudes[k]
+                sqrt((sum / (last - first + 1)).coerceAtLeast(0f))
             }
+            bands[band] = value
+            if (value > maxBand) maxBand = value
+            if (layout.inRange[band] && value > rangePeak) rangePeak = value
         }
-
         if (maxBand > 0f) {
-            for (i in bands.indices) {
-                bands[i] = (bands[i] / maxBand).coerceIn(0f, 1f)
-            }
+            for (i in bands.indices) bands[i] = (bands[i] / maxBand).coerceIn(0f, 1f)
         }
-
         return AnalysisResult(
             bands = bands,
             rawPeak = maxBand.coerceIn(0f, 1f),
-            normalizedRangePeak = if (maxBand > 0f) {
-                (rangePeak / maxBand).coerceIn(0f, 1f)
-            } else {
-                0f
-            },
+            normalizedRangePeak = if (maxBand > 0f) (rangePeak / maxBand).coerceIn(0f, 1f) else 0f,
             rangePeak = rangePeak.coerceIn(0f, 1f)
         )
     }
 
-    private fun highestPowerOfTwo(v: Int): Int {
-        var n = 1
-        while (n * 2 <= v) n *= 2
-        return n
+    private const val MAX_SIZE = 256
+    private val fft64 = FftPlan(64)
+    private val fft128 = FftPlan(128)
+    private val fft256 = FftPlan(MAX_SIZE)
+
+    // Capture workers can overlap during a restart. Only read-only tables are shared.
+    // Results (including bands) always own their storage and may outlive the worker.
+    private val workspace = ThreadLocal.withInitial { Workspace() }
+
+    private class Workspace {
+        val real = DoubleArray(MAX_SIZE)
+        val imaginary = DoubleArray(MAX_SIZE)
+        val magnitudes = FloatArray(MAX_SIZE / 2)
+        var layout: BandLayout? = null
+    }
+
+    private class BandLayout(
+        val n: Int,
+        val sampleRateHz: Int,
+        val bandCount: Int,
+        val minFreqHz: Float,
+        val rangeLowHz: Float,
+        val rangeHighHz: Float
+    ) {
+        val bins = IntArray(bandCount + 1)
+        val inRange = BooleanArray(bandCount)
+
+        init {
+            val safeMin = minFreqHz.coerceAtLeast(20f)
+            val safeMax = (sampleRateHz / 2f).coerceAtLeast(safeMin + 1f)
+            val ratio = (safeMax / safeMin).coerceAtLeast(1.0001f)
+            val targetLow = minOf(rangeLowHz, rangeHighHz).coerceAtLeast(safeMin)
+            val targetHigh = maxOf(rangeLowHz, rangeHighHz).coerceAtMost(safeMax)
+            var previous = safeMin
+            for (i in bins.indices) {
+                val frequency = safeMin * ratio.pow(i / bandCount.toFloat())
+                bins[i] = ((frequency / sampleRateHz) * n).toInt().coerceIn(1, n / 2 - 1)
+                if (i > 0) inRange[i - 1] = frequency > targetLow && previous < targetHigh
+                previous = frequency
+            }
+        }
+    }
+
+    private class FftPlan(val n: Int) {
+        private val window = DoubleArray(n) { 0.5 - 0.5 * cos(2.0 * Math.PI * it / (n - 1)) }
+        private val reversed = IntArray(n) { Integer.reverse(it) ushr (32 - Integer.numberOfTrailingZeros(n)) }
+        private val cosine = DoubleArray(n / 2) { cos(2.0 * Math.PI * it / n) }
+        private val negativeSine = DoubleArray(n / 2) { -sin(2.0 * Math.PI * it / n) }
+
+        /** In-place radix-2 FFT. Exact silence needs no transform or normalization. */
+        fun transform(samples: FloatArray, start: Int, stride: Int, work: Workspace): Boolean {
+            val real = work.real
+            val imaginary = work.imaginary
+            var hasSignal = false
+            for (i in 0 until n) {
+                val sample = samples[start + i * stride]
+                if (sample != 0f) hasSignal = true
+                real[reversed[i]] = sample * window[i]
+            }
+            if (!hasSignal) return false
+            imaginary.fill(0.0, 0, n)
+            var half = 1
+            while (half < n) {
+                val step = n / (half * 2)
+                var base = 0
+                while (base < n) {
+                    var phase = 0
+                    for (a in base until base + half) {
+                        val b = a + half
+                        val c = cosine[phase]
+                        val s = negativeSine[phase]
+                        val re = real[b] * c - imaginary[b] * s
+                        val im = real[b] * s + imaginary[b] * c
+                        real[b] = real[a] - re
+                        imaginary[b] = imaginary[a] - im
+                        real[a] += re
+                        imaginary[a] += im
+                        phase += step
+                    }
+                    base += half * 2
+                }
+                half *= 2
+            }
+            // Keep the old DFT scale, excluding DC and Nyquist. The first bin is k=1.
+            for (k in 1 until n / 2) {
+                val re = real[k]
+                val im = imaginary[k]
+                work.magnitudes[k] = (sqrt(re * re + im * im) / n).toFloat()
+            }
+            return true
+        }
     }
 }

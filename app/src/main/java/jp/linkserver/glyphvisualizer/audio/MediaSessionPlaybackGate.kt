@@ -67,8 +67,7 @@ internal object MediaSessionPlaybackGate {
         val targetComponent = ComponentName(context, MediaSessionNotificationListenerService::class.java)
         return enabledListeners
             .split(':')
-            .mapNotNull { ComponentName.unflattenFromString(it) }
-            .any { it == targetComponent }
+            .any { ComponentName.unflattenFromString(it) == targetComponent }
     }
 
     fun isMediaSessionPlaybackActive(context: Context): Boolean {
@@ -86,10 +85,11 @@ internal object MediaSessionPlaybackGate {
             logStatus("notificationAccess=true getActiveSessions=${error.javaClass.simpleName} result=false")
             return false
         }
-        val result = sessions.any(::isSessionPlaying)
+        var result = false
         val sessionSummary = sessions.joinToString(separator = ", ", prefix = "[", postfix = "]") { controller ->
-            val state = controller.playbackState
-            "${controller.packageName}:${stateName(state?.state)}"
+            val state = controller.playbackState?.state
+            if (!result && playbackStatus(state) == PlaybackStatus.PLAYING) result = true
+            "${controller.packageName}:${stateName(state)}"
         }
         logStatus(
             "notificationAccess=true sessions=${sessions.size} details=$sessionSummary result=$result"
@@ -116,8 +116,23 @@ internal object MediaSessionPlaybackGate {
         return cachedSnapshot
     }
 
-    private fun isSessionPlaying(controller: MediaController): Boolean {
-        return playbackStatus(controller.playbackState?.state) == PlaybackStatus.PLAYING
+    private fun selectSession(sessions: List<MediaController>): Pair<MediaController, PlaybackState>? {
+        // A playbackState read may cross Binder. Keep the state used for selection and
+        // preserve the first controller within each priority group.
+        var active: Pair<MediaController, PlaybackState>? = null
+        var stopped: Pair<MediaController, PlaybackState>? = null
+        for (controller in sessions) {
+            val state = controller.playbackState ?: continue
+            when (playbackStatus(state.state)) {
+                PlaybackStatus.PLAYING -> return controller to state
+                PlaybackStatus.PAUSED, PlaybackStatus.BUFFERING -> if (active == null) {
+                    active = controller to state
+                }
+                PlaybackStatus.STOPPED -> if (stopped == null) stopped = controller to state
+                PlaybackStatus.NONE -> Unit
+            }
+        }
+        return active ?: stopped
     }
 
     private fun readPlaybackSnapshot(context: Context, now: Long): PlaybackSnapshot {
@@ -127,16 +142,7 @@ internal object MediaSessionPlaybackGate {
         val listener = ComponentName(context, MediaSessionNotificationListenerService::class.java)
         val sessions = runCatching { manager.getActiveSessions(listener) }.getOrNull()
             ?: return emptyPlaybackSnapshot(sessionAccessAvailable = false)
-        val controller = sessions.firstOrNull(::isSessionPlaying)
-            ?: sessions.firstOrNull {
-                playbackStateSemantics(it.playbackState?.state).activeForOpenReel
-            }
-            ?: sessions.firstOrNull {
-                playbackStateSemantics(it.playbackState?.state).status == PlaybackStatus.STOPPED
-            }
-            ?: return emptyPlaybackSnapshot()
-        val state = controller.playbackState
-            ?: return emptyPlaybackSnapshot(controller.packageName)
+        val (controller, state) = selectSession(sessions) ?: return emptyPlaybackSnapshot()
         val semantics = playbackStateSemantics(state.state)
         val status = semantics.status
         val metadata = controller.metadata

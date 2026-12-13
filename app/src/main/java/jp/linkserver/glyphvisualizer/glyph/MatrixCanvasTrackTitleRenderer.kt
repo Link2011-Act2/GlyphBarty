@@ -151,8 +151,12 @@ internal class MatrixCanvasTrackTitleRenderer(context: Context, val matrixLength
 
     private fun boundaryAtOrBefore(text: String, index: Int): Int {
         characterBreaks.setText(text)
-        return if (characterBreaks.isBoundary(index)) index
-        else characterBreaks.preceding(index).coerceAtLeast(0)
+        return try {
+            if (characterBreaks.isBoundary(index)) index else characterBreaks.preceding(index).coerceAtLeast(0)
+        } finally {
+            // The iterator would otherwise retain the entire untrimmed title.
+            characterBreaks.setText("")
+        }
     }
 
     private fun measureWidth(text: String): Int = ceil(paint.measureText(text)).toInt().coerceAtLeast(1)
@@ -175,6 +179,7 @@ internal class MatrixCanvasTrackTitleRenderer(context: Context, val matrixLength
     }
 
     override fun clear() {
+        if (cachedBitmap == null) return
         cachedBitmap?.recycle()
         cachedBitmap = null
         cachedText = null

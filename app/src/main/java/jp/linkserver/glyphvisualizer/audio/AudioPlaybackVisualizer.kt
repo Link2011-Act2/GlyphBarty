@@ -17,9 +17,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import jp.linkserver.glyphvisualizer.AppLogger
 import jp.linkserver.glyphvisualizer.R
-import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.sqrt
 
 class AudioPlaybackVisualizer(
     private val context: Context
@@ -216,6 +214,7 @@ class AudioPlaybackVisualizer(
                 try {
                     val sampleBuffer = ShortArray(bufferSize / 2)
                     val spectrumProcessor = SpectrumAnalysisProcessor()
+                    val pcmAnalyzer = PcmAnalyzer(sampleBuffer.size, channelCount)
                     val levelEnvelopeProcessor = LevelEnvelopeProcessor()
                     var displayedLeft = 0f
                     var displayedRight = 0f
@@ -230,62 +229,15 @@ class AudioPlaybackVisualizer(
                             continue
                         }
 
-                        var squareSum = 0.0
-                        var maxAmplitude = 0f
-                        var lowAccumulator = 0f
-                        var highAccumulator = 0f
-                        var lowState = 0f
-                        var previous = 0f
-
-                        var leftSquareSum = 0.0
-                        var rightSquareSum = 0.0
-                        var frames = 0
-
-                        val limit = if (channelCount == 2) read - (read % 2) else read
-                        val expectedFrames = if (channelCount == 2) (limit / 2) else limit
-                        val monoSamples = FloatArray(expectedFrames.coerceAtLeast(1))
-                        val leftSamples = FloatArray(expectedFrames.coerceAtLeast(1))
-                        val rightSamples = FloatArray(expectedFrames.coerceAtLeast(1))
-                        var index = 0
-                        while (index < limit) {
-                            val leftSample = sampleBuffer[index].toInt() / Short.MAX_VALUE.toFloat()
-                            val rightSample = if (channelCount == 2) {
-                                sampleBuffer[index + 1].toInt() / Short.MAX_VALUE.toFloat()
-                            } else {
-                                leftSample
-                            }
-                            val sample = (leftSample + rightSample) * 0.5f
-                            monoSamples[frames] = sample
-                            leftSamples[frames] = leftSample
-                            rightSamples[frames] = rightSample
-                            val amplitude = abs(sample)
-                            squareSum += amplitude * amplitude
-                            if (amplitude > maxAmplitude) {
-                                maxAmplitude = amplitude
-                            }
-                            leftSquareSum += leftSample * leftSample
-                            rightSquareSum += rightSample * rightSample
-                            lowState += (sample - lowState) * 0.055f
-                            lowAccumulator += abs(lowState)
-                            highAccumulator += abs(sample - previous)
-                            previous = sample
-                            frames += 1
-                            index += if (channelCount == 2) 2 else 1
-                        }
-
-                        if (frames <= 0) continue
-
-                        val rms = sqrt(squareSum / frames).toFloat()
-                        val lowEnergy = (lowAccumulator / frames).coerceIn(0f, 1f)
-                        val highEnergy = (highAccumulator / frames).coerceIn(0f, 1f)
-                        val leftLevel = sqrt(leftSquareSum / frames).toFloat().coerceIn(0f, 1f)
-                        val rightLevel = sqrt(rightSquareSum / frames).toFloat().coerceIn(0f, 1f)
-                        val baseLevel = ((rms * 0.52f) + (maxAmplitude * 0.22f) + (lowEnergy * 0.16f) + (highEnergy * 0.10f))
+                        val pcm = pcmAnalyzer.analyze(sampleBuffer, read) ?: continue
+                        val frames = pcm.frameCount
+                        val leftLevel = pcm.leftLevel
+                        val rightLevel = pcm.rightLevel
                         val envelope = levelEnvelopeProcessor.process(
                             LevelEnvelopeInput(
-                                baseLevel = baseLevel,
-                                lowEnergy = lowEnergy,
-                                highEnergy = highEnergy,
+                                baseLevel = pcm.baseLevel,
+                                lowEnergy = pcm.lowEnergy,
+                                highEnergy = pcm.highEnergy,
                                 sensitivity = sensitivityProvider(),
                                 noiseGate = noiseGateProvider(),
                                 dynamics = dynamicsProvider(),
@@ -305,25 +257,33 @@ class AudioPlaybackVisualizer(
                         }
                         val nowMs = android.os.SystemClock.elapsedRealtime()
                         val spectrumAnalysis = spectrumProcessor.analyze(
-                            samples = monoSamples,
+                            samples = pcmAnalyzer.monoSamples,
+                            sampleCount = frames,
                             sampleRateHz = 44_100,
                             performanceOptimizationsEnabled =
                                 experimentalPerformanceOptimizationsEnabled,
                             nowMs = nowMs
                         )
+                        val monoWaveform = sessionSamplers.mono.downsample(
+                            pcmAnalyzer.monoSamples, sampleCount = frames
+                        )
                         val frame = AudioAnalysisFrame(
                             level = envelope.level,
                             peak = envelope.peak,
-                            lowEnergy = lowEnergy,
-                            highEnergy = highEnergy,
+                            lowEnergy = pcm.lowEnergy,
+                            highEnergy = pcm.highEnergy,
                             leftLevel = displayedLeft,
                             rightLevel = displayedRight,
                             spectrumBands = spectrumAnalysis.bands,
                             spectrumRawPeak = spectrumAnalysis.rawPeak,
                             phone4aBaseBandLevel = spectrumAnalysis.rangePeak,
-                            waveformSamples = sessionSamplers.mono.downsample(monoSamples),
-                            leftWaveformSamples = sessionSamplers.left.downsample(leftSamples),
-                            rightWaveformSamples = sessionSamplers.right.downsample(rightSamples)
+                            waveformSamples = monoWaveform,
+                            leftWaveformSamples = if (channelCount == 2) {
+                                sessionSamplers.left.downsample(pcmAnalyzer.leftSamples, sampleCount = frames)
+                            } else monoWaveform.copyOf(),
+                            rightWaveformSamples = if (channelCount == 2) {
+                                sessionSamplers.right.downsample(pcmAnalyzer.rightSamples, sampleCount = frames)
+                            } else monoWaveform.copyOf()
                         )
                         val deliverLevelChange = Runnable {
                             generation.runIfRunningCurrent {

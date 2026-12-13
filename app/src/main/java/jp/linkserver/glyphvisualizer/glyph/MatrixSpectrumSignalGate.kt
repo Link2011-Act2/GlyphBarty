@@ -16,18 +16,13 @@ internal class MatrixSpectrumSignalGate {
     var holdGainIncrease = true
         private set
     private var quietSince: Long? = null
-    private var lastNow: Long? = null
+    private var lastNow = Long.MIN_VALUE
 
     fun update(rawPeak: Float, waveform: FloatArray?, nowMs: Long) {
-        if (lastNow?.let { nowMs < it } == true) reset()
+        if (nowMs < lastNow) reset()
         lastNow = nowMs
-        val rms = waveform?.takeIf { it.isNotEmpty() }?.let { samples ->
-            var squares = 0.0
-            for (sample in samples) squares += sample.toDouble() * sample
-            sqrt(squares / samples.size).toFloat()
-        }
         val signal = rawPeak > (if (quiet) OPEN_PEAK else CLOSE_PEAK) ||
-            (rms != null && rms > (if (quiet) OPEN_RMS else CLOSE_RMS))
+            hasWaveformSignal(waveform)
         holdGainIncrease = !signal
         if (signal) {
             quiet = false
@@ -38,10 +33,17 @@ internal class MatrixSpectrumSignalGate {
         }
     }
 
+    private fun hasWaveformSignal(samples: FloatArray?): Boolean {
+        if (samples == null || samples.isEmpty()) return false
+        var squares = 0.0
+        for (sample in samples) squares += sample.toDouble() * sample
+        return sqrt(squares / samples.size).toFloat() > (if (quiet) OPEN_RMS else CLOSE_RMS)
+    }
+
     fun reset() {
         quiet = true
         holdGainIncrease = true
         quietSince = null
-        lastNow = null
+        lastNow = Long.MIN_VALUE
     }
 }

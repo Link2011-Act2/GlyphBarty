@@ -598,8 +598,40 @@ internal fun ExperimentalMeterPreview(
 ) {
     if (!meterVisibleEnabled) return
 
+    if (nativeMeterViewEnabled) {
+        when {
+            spectrumMeterEnabled -> DirectNativeSpectrumMeterCanvas(
+                glyphMode = glyphMode,
+                deviceProfile = deviceProfile,
+                recordingLightIncluded = recordingLightIncluded,
+                nothingStyleEnabled = nothingStyleEnabled
+            )
+
+            lightweightMeterEnabled -> DirectNativeMeterCanvas(
+                glyphMode = glyphMode,
+                deviceProfile = deviceProfile,
+                binaryMode = binaryMode,
+                glyphMeterPreviewEnabled = glyphMeterPreviewEnabled,
+                recordingLightIncluded = recordingLightIncluded,
+                reverseDirection = reverseDirection,
+                nothingStyleEnabled = nothingStyleEnabled
+            )
+
+            else -> DirectNativeDetailedMeterCanvas(
+                glyphMode = glyphMode,
+                deviceProfile = deviceProfile,
+                binaryMode = binaryMode,
+                glyphMeterPreviewEnabled = glyphMeterPreviewEnabled,
+                recordingLightIncluded = recordingLightIncluded,
+                reverseDirection = reverseDirection,
+                nothingStyleEnabled = nothingStyleEnabled
+            )
+        }
+        return
+    }
+
     val liveFrame = CaptureUiStore.liveFrame
-    val meterModel = if (lightweightMeterEnabled || spectrumMeterEnabled || nativeMeterViewEnabled) {
+    val meterModel = if (lightweightMeterEnabled || spectrumMeterEnabled) {
         null
     } else {
         remember(
@@ -626,13 +658,6 @@ internal fun ExperimentalMeterPreview(
     }
 
     when {
-        spectrumMeterEnabled && nativeMeterViewEnabled -> DirectNativeSpectrumMeterCanvas(
-            glyphMode = glyphMode,
-            deviceProfile = deviceProfile,
-            recordingLightIncluded = recordingLightIncluded,
-            nothingStyleEnabled = nothingStyleEnabled
-        )
-
         spectrumMeterEnabled -> SpectrumMeterCanvas(
             level = liveFrame.level,
             spectrumBands = liveFrame.spectrumBands,
@@ -642,28 +667,8 @@ internal fun ExperimentalMeterPreview(
             nothingStyleEnabled = nothingStyleEnabled
         )
 
-        lightweightMeterEnabled && nativeMeterViewEnabled -> DirectNativeMeterCanvas(
-            glyphMode = glyphMode,
-            deviceProfile = deviceProfile,
-            binaryMode = binaryMode,
-            glyphMeterPreviewEnabled = glyphMeterPreviewEnabled,
-            recordingLightIncluded = recordingLightIncluded,
-            reverseDirection = reverseDirection,
-            nothingStyleEnabled = nothingStyleEnabled
-        )
-
         lightweightMeterEnabled -> LightweightMeterCanvas(
             level = liveFrame.level,
-            nothingStyleEnabled = nothingStyleEnabled
-        )
-
-        nativeMeterViewEnabled -> DirectNativeDetailedMeterCanvas(
-            glyphMode = glyphMode,
-            deviceProfile = deviceProfile,
-            binaryMode = binaryMode,
-            glyphMeterPreviewEnabled = glyphMeterPreviewEnabled,
-            recordingLightIncluded = recordingLightIncluded,
-            reverseDirection = reverseDirection,
             nothingStyleEnabled = nothingStyleEnabled
         )
 

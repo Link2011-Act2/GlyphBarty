@@ -1106,7 +1106,10 @@ class GlyphVisualizerService : Service() {
         leftWaveformSamples: FloatArray,
         rightWaveformSamples: FloatArray
     ) {
-        val dueAtMs = SystemClock.uptimeMillis() + latencyMs.coerceIn(0f, 500f).roundToLong()
+        val now = SystemClock.uptimeMillis()
+        val dueAtMs = now + latencyMs.coerceIn(0f, 500f).roundToLong()
+        // Both capture paths publish owned snapshots. Only their private PCM/FFT scratch
+        // buffers are reused, so delayed frames may retain these read-only arrays directly.
         val frame = DelayedLevelFrame(
             dueAtMs = dueAtMs,
             level = level,
@@ -1116,19 +1119,26 @@ class GlyphVisualizerService : Service() {
             highEnergy = highEnergy,
             leftLevel = leftLevel,
             rightLevel = rightLevel,
-            spectrumBands = spectrumBands.copyOf(),
+            spectrumBands = spectrumBands,
             spectrumRawPeak = spectrumRawPeak,
             phone4aBaseBandLevel = phone4aBaseBandLevel,
-            waveformSamples = waveformSamples.copyOf(),
-            leftWaveformSamples = leftWaveformSamples.copyOf(),
-            rightWaveformSamples = rightWaveformSamples.copyOf()
+            waveformSamples = waveformSamples,
+            leftWaveformSamples = leftWaveformSamples,
+            rightWaveformSamples = rightWaveformSamples
         )
         if (usesMatrixOutputThread()) {
             enqueueMatrixFrame(frame)
         } else {
             latestLevelFrame = frame
-            pendingLevelFrames.enqueue(frame)
-            drainPendingLevelFrames()
+            val firstDue = pendingLevelFrames.nextDueAtMs()
+            if (firstDue == null && dueAtMs <= now) {
+                renderLevelFrame(frame)
+            } else {
+                pendingLevelFrames.enqueue(frame)
+                // A future head already has a callback. Keep FIFO order even when latency falls.
+                if (firstDue == null) mainHandler.postAtTime(latencyDrainRunnable, dueAtMs)
+                else if (firstDue <= now) drainPendingLevelFrames()
+            }
         }
     }
 
@@ -1138,24 +1148,24 @@ class GlyphVisualizerService : Service() {
         val drain = pendingLevelFrames.drainAllDue(nowMs = now, forceAll = forceAll)
         drain.frames.forEach(::renderLevelFrame)
         drain.nextDueAtMs?.let { dueAtMs ->
-            mainHandler.postDelayed(latencyDrainRunnable, (dueAtMs - now).coerceAtLeast(0L))
+            mainHandler.postAtTime(latencyDrainRunnable, dueAtMs)
         }
     }
 
     private fun enqueueMatrixFrame(frame: DelayedLevelFrame) {
         val handler = matrixOutputHandler ?: return
-        var shouldSchedule = false
+        val epoch: Long
         synchronized(matrixFrameLock) {
-            pendingMatrixFrames.enqueue(QueuedMatrixFrame(matrixFrameEpoch, frame))
+            epoch = matrixFrameEpoch
+            pendingMatrixFrames.enqueue(QueuedMatrixFrame(epoch, frame))
             latestMatrixLevelFrame = frame
-            if (!matrixDrainScheduled) {
-                matrixDrainScheduled = true
-                shouldSchedule = true
-            }
+            if (matrixDrainScheduled) return
+            matrixDrainScheduled = true
         }
-        if (shouldSchedule && !handler.post(matrixLatencyDrainRunnable)) {
+        val at = maxOf(frame.dueAtMs, SystemClock.uptimeMillis())
+        if (!handler.postAtTime(matrixLatencyDrainRunnable, at)) {
             synchronized(matrixFrameLock) {
-                matrixDrainScheduled = false
+                if (matrixFrameEpoch == epoch) matrixDrainScheduled = false
             }
         }
     }
@@ -1334,6 +1344,7 @@ class GlyphVisualizerService : Service() {
                     AppLogger.w(TAG, "glyphController.suspendSession failed during media playback suppression", error)
                 }
             }
+            if (!shouldPublishUiFrame()) return null
             return MatrixUiFrame(
                 level = 0f,
                 peak = 0f,
@@ -1371,6 +1382,7 @@ class GlyphVisualizerService : Service() {
             }
         }
 
+        if (!shouldPublishUiFrame()) return null
         return MatrixUiFrame(
             level = frame.level.coerceIn(0f, 1f),
             peak = frame.peak,

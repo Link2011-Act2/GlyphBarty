@@ -195,7 +195,7 @@ internal class SpectrumVisualDynamicsState {
     ): FloatArray {
         require(output.size == values.size)
         if (perBandExpanders.size != values.size) {
-            reset()
+            sharedExpander.reset()
             perBandExpanders = Array(values.size) { VisualDynamicsExpander() }
             expandedBands = FloatArray(values.size)
         }
@@ -231,8 +231,7 @@ internal class SpectrumVisualDynamicsState {
 
     fun reset() {
         sharedExpander.reset()
-        perBandExpanders = emptyArray()
-        expandedBands = FloatArray(0)
+        for (expander in perBandExpanders) expander.reset()
     }
 }
 

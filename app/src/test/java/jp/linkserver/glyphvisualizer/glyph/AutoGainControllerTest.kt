@@ -7,6 +7,61 @@ import org.junit.Test
 
 class AutoGainControllerTest {
     @Test
+    fun rollingPercentileMatchesSortingThroughGrowthExpiryDuplicatesAndResets() {
+        val controller = AutoGainController(
+            warmupMs = 0L,
+            minPeak = 0.1f,
+            gainDownTauSeconds = 0.001f
+        )
+        val random = kotlin.random.Random(711)
+        val window = mutableListOf<Pair<Long, Float>>()
+        var time = 0L
+        var expectedGain = 1f
+        repeat(1_200) { index ->
+            when (index) {
+                400 -> {
+                    controller.reset()
+                    window.clear()
+                }
+                800 -> {
+                    time = 0L
+                    window.clear()
+                }
+            }
+            val elapsed = when (index % 317) {
+                201 -> 2_000L
+                267 -> 2_001L
+                else -> 20L
+            }
+            time += elapsed
+            val raw = random.nextInt(1, 11) / 10f
+            window.removeAll { time - it.first > 2_000L }
+            window.add(time to raw)
+            val sorted = window.map { it.second }.sorted()
+            val peak = sorted[(sorted.lastIndex * 0.95f).toInt()]
+            val desired = (0.35f / peak).coerceIn(0.1f, 6f)
+            // At >=20ms with tau=1ms, Float alpha is exactly 1.
+            expectedGain = if (index % 400 == 0) desired else expectedGain + (desired - expectedGain)
+            val expected = minOf(expectedGain, 0.98f / raw)
+            assertEquals("sample $index", expected, controller.update(raw, time, 0.35f, 0.001f, false), 0f)
+        }
+    }
+
+    @Test
+    fun resetSpectrumExpansionIsEquivalentToStartingFresh() {
+        val state = SpectrumVisualDynamicsState()
+        val pattern = floatArrayOf(0.7f, 0.2f, 0.4f)
+        val fresh = SpectrumVisualDynamicsState().apply(pattern, 1_500L, 5_000f, 0.7f)
+        repeat(100) { i ->
+            state.apply(floatArrayOf(0.8f, 0.1f, 0.5f), i * 40L, 5_000f, 0.7f)
+        }
+        state.reset()
+        assertArrayEquals(fresh, state.apply(pattern, 1_500L, 5_000f, 0.7f), 0f)
+        state.apply(floatArrayOf(0.8f), 1_600L, 5_000f, 0.7f)
+        assertArrayEquals(fresh, state.apply(pattern, 1_700L, 5_000f, 0.7f), 0f)
+    }
+
+    @Test
     fun quietInput_usesUnityDuringWarmupThenInitializesImmediately() {
         val agc = AutoGainController()
 

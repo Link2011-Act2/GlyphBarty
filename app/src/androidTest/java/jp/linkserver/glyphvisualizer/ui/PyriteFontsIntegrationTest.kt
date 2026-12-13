@@ -15,6 +15,7 @@ import jp.linkserver.glyphvisualizer.R
 import jp.linkserver.glyphvisualizer.ui.theme.GlyphBartyTheme
 import jp.linkserver.glyphvisualizer.ui.theme.NTypeFontFamily
 import jp.linkserver.glyphvisualizer.ui.theme.NothingDotFontFamily
+import jp.linkserver.glyphvisualizer.update.detectReleaseChannel
 import jp.linkserver.pyrite.theme.PyriteStyle
 import jp.linkserver.pyrite.theme.PyriteTheme
 import org.junit.Assert.*
@@ -46,7 +47,8 @@ class PyriteFontsIntegrationTest {
         compose.onNodeWithText(text(R.string.settings_about_title)).performScrollTo().performClick()
         assertEquals(NTypeFontFamily, family(text(R.string.about_screen_title)))
         assertEquals(NTypeFontFamily, family(text(R.string.app_name)))
-        assertEquals(NTypeFontFamily, family("IntDev"))
+        val channel = detectReleaseChannel(BuildConfig.VERSION_NAME)
+        assertEquals(NTypeFontFamily, family(channel))
         val shortVersion = BuildConfig.VERSION_NAME.substringBeforeLast('-')
         val versionLabel = compose.activity.getString(R.string.about_overview_version_value, shortVersion)
         assertEquals(NothingDotFontFamily, family(versionLabel))

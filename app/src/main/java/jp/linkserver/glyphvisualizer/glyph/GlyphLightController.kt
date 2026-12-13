@@ -232,6 +232,16 @@ class GlyphLightController(
     private var rawSpectrumPeak = 0f
     private var spectrumMarkerRawPeak = 0f
     private var smoothedSpectrumBands = FloatArray(0)
+    private var normalizedSpectrumBands = FloatArray(0)
+    private var normalizedFillOtherBands = FloatArray(0)
+    private var classicTargets = FloatArray(0)
+    private var classicProfile: GlyphDeviceProfile? = null
+    private var classicGroups: List<List<Int>> = emptyList()
+    private val centerLayouts = mutableMapOf<IntRange, LightCenterLayout>()
+    private var rangeSpec: DeviceSpec? = null
+    private var rangeZones: List<GlyphLightZone>? = null
+    private var rangeIncludesRecordingLight = false
+    private var resolvedRanges: List<IntRange> = emptyList()
     private val classicPatternSmoothingState = ClassicOutputSmoothingState()
     private val fillOtherSmoothingState = ClassicOutputSmoothingState()
     private var spectrumMarkerPosition: Float? = null
@@ -249,7 +259,6 @@ class GlyphLightController(
     private var bLinearFrame: GlyphFrame? = null
     private var d1Frame: GlyphFrame? = null
     private var fullGlyphBrightness = IntArray(0)
-    private var lastSentFrame = IntArray(0)
     private var blankFrame = IntArray(0)
     private val renderEngine = LightRenderEngine()
     private val baseIndicatorRenderers: List<BaseIndicatorRenderer> = listOf(
@@ -272,7 +281,6 @@ class GlyphLightController(
     private val callback = object : GlyphManager.Callback {
         override fun onServiceConnected(componentName: ComponentName) {
             if (!isBound || !glyphOutputAllowed) return
-            invalidateLastSentFrame()
             resetClassicSpectrumSmoothing()
             val spec = resolveDeviceSpec()
             if (spec == null) {
@@ -343,7 +351,6 @@ class GlyphLightController(
         }
 
         override fun onServiceDisconnected(componentName: ComponentName) {
-            invalidateLastSentFrame()
             resetClassicSpectrumSmoothing()
             isSessionOpen = false
             silenceStartedAt = 0L
@@ -429,6 +436,7 @@ class GlyphLightController(
 
     override fun setPhone1ClassicCSplitEnabled(enabled: Boolean) {
         if (phone1ClassicCSplitEnabled != enabled) {
+            classicProfile = null
             resetClassicSpectrumSmoothing()
         }
         phone1ClassicCSplitEnabled = enabled
@@ -463,7 +471,6 @@ class GlyphLightController(
             runCatching { glyphManager.unInit() }
             isBound = false
         }
-        invalidateLastSentFrame()
         phone4bEmulationEnabled = nextEnabled
         resetSpectrumMarkerTracking()
         resetLevelScaleTracking()
@@ -582,7 +589,7 @@ class GlyphLightController(
         if (input.isEmpty()) return input
         if (smoothedSpectrumBands.size != input.size) {
             smoothedSpectrumBands = input.copyOf()
-            return input.copyOf()
+            return smoothedSpectrumBands
         }
         for (i in input.indices) {
             val v = input[i].coerceIn(0f, 1f)
@@ -593,7 +600,7 @@ class GlyphLightController(
             }
             smoothedSpectrumBands[i] += (v - smoothedSpectrumBands[i]) * alpha
         }
-        return smoothedSpectrumBands.copyOf()
+        return smoothedSpectrumBands
     }
 
     private fun normalizeSpectrumBands(
@@ -607,12 +614,14 @@ class GlyphLightController(
         }
         if (!spectrumAutoScaleEnabled) return input
 
+        if (normalizedSpectrumBands.size != input.size) normalizedSpectrumBands = FloatArray(input.size)
         if (autoScaleStrategy == GlyphAutoScaleStrategy.LEGACY) {
             return legacySpectrumAutoScale.update(
                 input = input,
                 nowMs = now,
                 windowMs = autoScaleWindowMs,
-                offset = autoScaleOffset
+                offset = autoScaleOffset,
+                output = normalizedSpectrumBands
             )
         }
 
@@ -628,7 +637,7 @@ class GlyphLightController(
             targetLevel = spectrumOverallLevelTarget(rawPeak, gain),
             nowMs = now
         )
-        val agcBands = applySpectrumOverallLevel(input, displayOverallLevel)
+        val agcBands = applySpectrumOverallLevel(input, displayOverallLevel, normalizedSpectrumBands)
         return applyAdaptiveSpectrumVisualDynamics(
             agcBands = agcBands,
             autoScaleEnabled = spectrumAutoScaleEnabled,
@@ -639,7 +648,8 @@ class GlyphLightController(
             state = spectrumVisualDynamicsState,
             nowMs = now,
             windowMs = autoScaleWindowMs,
-            override = visualTuningOverride
+            override = visualTuningOverride,
+            output = normalizedSpectrumBands
         )
     }
 
@@ -649,12 +659,14 @@ class GlyphLightController(
         nowMs: Long
     ): FloatArray {
         if (!isFillOtherAutoScaleEnabledForCurrentMode()) return input
+        if (normalizedFillOtherBands.size != input.size) normalizedFillOtherBands = FloatArray(input.size)
         if (autoScaleStrategy == GlyphAutoScaleStrategy.LEGACY) {
             return fillOtherLegacySpectrumAutoScale.update(
                 input = input,
                 nowMs = nowMs,
                 windowMs = autoScaleWindowMs,
-                offset = autoScaleOffset
+                offset = autoScaleOffset,
+                output = normalizedFillOtherBands
             )
         }
 
@@ -669,7 +681,7 @@ class GlyphLightController(
             targetLevel = spectrumOverallLevelTarget(rawPeak, gain),
             nowMs = nowMs
         )
-        val agcBands = applySpectrumOverallLevel(input, displayOverallLevel)
+        val agcBands = applySpectrumOverallLevel(input, displayOverallLevel, normalizedFillOtherBands)
         val profile = currentTuningProfile()
         val classicPatternId = GlyphPatternRegistry.classicPatternIdFor(profile)
             ?: return agcBands
@@ -683,7 +695,8 @@ class GlyphLightController(
             state = fillOtherSpectrumVisualDynamicsState,
             nowMs = nowMs,
             windowMs = autoScaleWindowMs,
-            override = fillOtherVisualTuningOverride
+            override = fillOtherVisualTuningOverride,
+            output = normalizedFillOtherBands
         )
     }
 
@@ -955,6 +968,9 @@ class GlyphLightController(
     }
 
     private fun resolveLightRanges(spec: DeviceSpec, zones: List<GlyphLightZone>): List<IntRange> {
+        if (rangeSpec === spec && rangeZones === zones && rangeIncludesRecordingLight == recordingLightIncluded) {
+            return resolvedRanges
+        }
         val resolved = zones.mapNotNull { zone ->
             when (zone) {
                 GlyphLightZone.C -> effectiveMainRange(spec)
@@ -964,7 +980,11 @@ class GlyphLightController(
                 GlyphLightZone.D1 -> spec.d1Range
             }
         }
-        return if (resolved.isEmpty()) listOf(effectiveMainRange(spec)) else resolved
+        rangeSpec = spec
+        rangeZones = zones
+        rangeIncludesRecordingLight = recordingLightIncluded
+        resolvedRanges = resolved.ifEmpty { listOf(effectiveMainRange(spec)) }
+        return resolvedRanges
     }
 
     private fun applyRecipeToColors(
@@ -1072,7 +1092,7 @@ class GlyphLightController(
     }
 
     private fun applyLinearRange(colors: IntArray, range: IntRange, level: Float) {
-        val count = range.count()
+        val count = range.channelCount
         if (count <= 0) return
 
         val scale = SignalScalingPipeline.meter(
@@ -1091,12 +1111,8 @@ class GlyphLightController(
     }
 
     private fun applyPulseTrainRange(colors: IntArray, range: IntRange, level: Float, pulseTrainBrightness: Float) {
-        val count = range.count()
-        if (count <= 0) return
-
-        val channels = range.toList()
-        val slots = centerPairSlots(channels, isCenterDirectionReversed())
-        if (slots.isEmpty()) return
+        if (range.isEmpty()) return
+        val slots = centerPairSlots(range)
 
         val ambientMax = (MAX_LIGHT * PULSE_TRAIN_BASE_BRIGHTNESS_RATIO).roundToInt()
             .coerceIn(MIN_LIGHT / 3, MAX_LIGHT)
@@ -1188,28 +1204,27 @@ class GlyphLightController(
         val lastGroupIndex = physicalGroups.lastIndex
         val positionDenominator = lastGroupIndex.coerceAtLeast(1).toFloat()
         val reverse = shouldReverseLightOrder()
-        val targetOutput = FloatArray(physicalGroups.size) { groupIndex ->
+        if (classicTargets.size != physicalGroups.size) classicTargets = FloatArray(physicalGroups.size)
+        for (groupIndex in physicalGroups.indices) {
             val spectrumIndex = if (reverse) lastGroupIndex - groupIndex else groupIndex
             val position = spectrumIndex / positionDenominator
             val bandValue = sampleClassicSpectrumAt(position, spectrumInput)
             val weighted = (bandValue * level).coerceIn(0f, 1f)
-            weighted.pow(outputGamma)
+            classicTargets[groupIndex] = weighted.pow(outputGamma)
         }
-        val output = smoothClassicOutput(targetOutput, smoothingState)
-        physicalGroups.forEachIndexed { groupIndex, physicalChannels ->
-            val channels = physicalChannels.filter { channel ->
-                excludedRanges.none { channel in it }
-            }
-            if (channels.isEmpty()) return@forEachIndexed
-
+        val output = smoothClassicOutput(classicTargets, smoothingState)
+        for (groupIndex in physicalGroups.indices) {
             val shaped = output[groupIndex]
             val brightness = if (binaryMode) {
                 if (shaped >= 0.5f) MAX_LIGHT else 0
             } else {
                 (boostClassicBrightness(shaped) * MAX_LIGHT).roundToInt().coerceIn(0, MAX_LIGHT)
             }
-            if (brightness <= 0) return@forEachIndexed
-            channels.forEach { channel ->
+            if (brightness <= 0) continue
+            val channels = physicalGroups[groupIndex]
+            for (offset in channels.indices) {
+                val channel = channels[offset]
+                if (excludedRanges.isNotEmpty() && excludedRanges.any { channel in it }) continue
                 if (channel in colors.indices && brightness > colors[channel]) {
                     colors[channel] = brightness
                 }
@@ -1238,19 +1253,19 @@ class GlyphLightController(
         if (state.output.size != target.size || state.lastUpdateMs <= 0L) {
             state.output = target.copyOf()
             state.lastUpdateMs = now
-            return state.output.copyOf()
+            return state.output
         }
 
         val elapsedMs = (now - state.lastUpdateMs).coerceAtLeast(0L).toFloat()
         state.lastUpdateMs = now
-        val releaseTauMs = classicReleaseTauMs()
+        val attack = (1f - exp(-elapsedMs / CLASSIC_ATTACK_TAU_MS)).coerceIn(0f, 1f)
+        val release = (1f - exp(-elapsedMs / classicReleaseTauMs())).coerceIn(0f, 1f)
         for (index in target.indices) {
             val current = state.output[index]
-            val tauMs = if (target[index] > current) CLASSIC_ATTACK_TAU_MS else releaseTauMs
-            val alpha = (1f - exp(-elapsedMs / tauMs)).coerceIn(0f, 1f)
+            val alpha = if (target[index] > current) attack else release
             state.output[index] = current + ((target[index] - current) * alpha)
         }
-        return state.output.copyOf()
+        return state.output
     }
 
     private fun classicReleaseTauMs(): Float {
@@ -1267,7 +1282,7 @@ class GlyphLightController(
     }
 
     private fun applyLinearPeakRange(colors: IntArray, range: IntRange, level: Float, peakLevel: Float) {
-        val count = range.count()
+        val count = range.channelCount
         if (count <= 0) return
 
         val baseMax = (MAX_LIGHT * LINEAR_PEAK_BASE_BRIGHTNESS_RATIO).roundToInt()
@@ -1277,8 +1292,9 @@ class GlyphLightController(
         val edgeBrightness = if (binaryMode) 0 else {
             ((virtualLit - fullLit) * baseMax).roundToInt().coerceIn(0, baseMax)
         }
-        val channels = if (shouldReverseLightOrder()) range.reversed().toList() else range.toList()
-        channels.forEachIndexed { index, channel ->
+        val reverse = shouldReverseLightOrder()
+        for (index in 0 until count) {
+            val channel = range.channelAt(index, reverse)
             val brightness = when {
                 index < fullLit -> baseMax
                 index == fullLit && fullLit < count -> edgeBrightness
@@ -1291,26 +1307,26 @@ class GlyphLightController(
 
         val peakIndex = ((peakLevel.coerceIn(0f, 1f) * count).roundToInt() - 1)
             .coerceIn(0, count - 1)
-        val peakChannel = channels.getOrNull(peakIndex) ?: return
+        val peakChannel = range.channelAt(peakIndex, reverse)
         if (peakChannel in colors.indices) {
             colors[peakChannel] = MAX_LIGHT
         }
     }
 
     private fun classicSpectrumGroupsFor(spec: DeviceSpec): List<List<Int>> {
-        return classicSpectrumGroupsFor(
-            profile = spec.profile,
-            phone1ClassicCSplitEnabled = phone1ClassicCSplitEnabled
-        )
+        if (classicProfile != spec.profile) {
+            classicGroups = classicSpectrumGroupsFor(spec.profile, phone1ClassicCSplitEnabled)
+            classicProfile = spec.profile
+        }
+        return classicGroups
     }
 
     private fun applySpectrumRange(colors: IntArray, range: IntRange, level: Float) {
-        val channels = if (shouldReverseLightOrder()) range.reversed().toList() else range.toList()
-        if (channels.isEmpty()) return
-
-        val count = channels.size
-        channels.forEachIndexed { index, channel ->
-            if (channel !in colors.indices) return@forEachIndexed
+        val count = range.channelCount
+        val reverse = shouldReverseLightOrder()
+        for (index in 0 until count) {
+            val channel = range.channelAt(index, reverse)
+            if (channel !in colors.indices) continue
 
             val position = if (count <= 1) 0f else index / (count - 1f)
             val bandValue = sampleSpectrumAt(position)
@@ -1329,19 +1345,21 @@ class GlyphLightController(
     }
 
     private fun applySpectrumMarkerRange(colors: IntArray, range: IntRange, level: Float) {
-        val channels = if (shouldReverseLightOrder()) range.reversed().toList() else range.toList()
-        if (channels.isEmpty()) return
+        val count = range.channelCount
+        if (count == 0) return
+        val reverse = shouldReverseLightOrder()
 
         val targetPosition = dominantSpectrumPosition() ?: return
-        val markerPosition = smoothSpectrumMarkerPosition(targetPosition, channels.size)
-        val markerSpan = (channels.size - 1).coerceAtLeast(0) +
+        val markerPosition = smoothSpectrumMarkerPosition(targetPosition, count)
+        val markerSpan = (count - 1).coerceAtLeast(0) +
             (SPECTRUM_MARKER_EDGE_PADDING_SEGMENTS * 2f)
         val markerCoordinate = -SPECTRUM_MARKER_EDGE_PADDING_SEGMENTS +
             (markerPosition * markerSpan)
         val markerRadius = smoothSpectrumMarkerRadius(level)
 
-        channels.forEachIndexed { index, channel ->
-            if (channel !in colors.indices) return@forEachIndexed
+        for (index in 0 until count) {
+            val channel = range.channelAt(index, reverse)
+            if (channel !in colors.indices) continue
 
             val distance = abs(index - markerCoordinate)
             val remaining = (1f - (distance / markerRadius)).coerceIn(0f, 1f)
@@ -1581,73 +1599,22 @@ class GlyphLightController(
     }
 
     private fun buildCenterRangeFrame(spec: DeviceSpec, level: Float, channelRange: IntRange): IntArray? {
-        if (!spec.centerSupported || channelRange.count() < 2) {
+        val count = channelRange.channelCount
+        if (!spec.centerSupported || count < 2) {
             return buildLinearRangesFrame(spec, level, listOf(channelRange))
         }
 
         val clamped = level.coerceIn(0f, 1f)
-        if (clamped <= 0.001f) {
-            return blankFrameFor(spec)
-        }
+        if (clamped <= 0.001f) return blankFrameFor(spec)
 
-        val d1CenterChannel = spec.d1CenterChannel
-        if (d1CenterChannel != null && channelRange == spec.d1Range && channelRange.count() == 8) {
-            val centerChannel = d1CenterChannel
-            val leftChannels = (channelRange.first until centerChannel).toList().asReversed()
-            val rightChannels = ((centerChannel + 1)..channelRange.last).toList()
-            val pairCount = min(leftChannels.size, rightChannels.size)
-            val totalSlots = 1 + pairCount
-            val virtualSlots = clamped * totalSlots
-            val fullSlots = virtualSlots.toInt().coerceIn(0, totalSlots)
-            val edgeBrightness = if (binaryMode) {
-                0
-            } else {
-                ((virtualSlots - fullSlots) * MAX_LIGHT).roundToInt().coerceIn(0, MAX_LIGHT)
-            }
-
-            val colors = IntArray(spec.channelCount)
-            val slots = if (isCenterDirectionReversed()) {
-                (pairCount downTo 1).map { pair ->
-                    listOf(leftChannels[pair - 1], rightChannels[pair - 1])
-                } + listOf(listOf(centerChannel))
-            } else {
-                listOf(listOf(centerChannel)) + (1..pairCount).map { pair ->
-                    listOf(leftChannels[pair - 1], rightChannels[pair - 1])
-                }
-            }
-            slots.forEachIndexed { index, channels ->
-                val brightness = brightnessForCenterSlot(index, fullSlots, edgeBrightness)
-                if (brightness > 0) {
-                    channels.forEach { channel ->
-                        if (channel in colors.indices) colors[channel] = brightness
-                    }
-                }
-            }
-
-            applyFillOtherGlyphLights(colors, spec, listOf(channelRange))
-            return colors
-        }
-
-        val pairCount = channelRange.count() / 2
-        val virtualPairs = clamped * pairCount
-        val fullPairs = virtualPairs.toInt()
-        val edgeBrightness = if (binaryMode) {
-            0
-        } else {
-            ((virtualPairs - fullPairs) * MAX_LIGHT).roundToInt().coerceIn(0, MAX_LIGHT)
-        }
-
+        val d1Center = if (channelRange == spec.d1Range && count == 8) spec.d1CenterChannel else null
+        val slots = centerPairSlots(channelRange, d1Center)
+        // Preserve the original single-range scaling, including odd channel counts.
+        val steps = if (d1Center != null) slots.size else count / 2
+        val scale = SignalScalingPipeline.meter(clamped, steps, binaryMode, MAX_LIGHT)
         val colors = IntArray(spec.channelCount)
-        val slots = centerPairSlots(channelRange.toList(), isCenterDirectionReversed())
-        slots.forEachIndexed { index, channels ->
-            val brightness = brightnessForCenterSlot(index, fullPairs, edgeBrightness)
-            channels.forEach { channel ->
-                if (brightness > 0 && channel in channelRange && channel in colors.indices) {
-                    colors[channel] = brightness
-                }
-            }
-        }
-        applyFillOtherGlyphLights(colors, spec, listOf(channelRange))
+        LightPatternRenderer.renderCenterSlots(colors, slots, scale, MAX_LIGHT, channelRange)
+        if (fillOtherGlyphLightsEnabled) applyFillOtherGlyphLights(colors, spec, listOf(channelRange))
         return colors
     }
 
@@ -1668,10 +1635,8 @@ class GlyphLightController(
     }
 
     private fun applyCenterRange(colors: IntArray, channelRange: IntRange, level: Float) {
-        val count = channelRange.count()
-        if (count < 1) return
-
-        val slots = centerPairSlots(channelRange.toList(), isCenterDirectionReversed())
+        if (channelRange.isEmpty()) return
+        val slots = centerPairSlots(channelRange)
         val scale = SignalScalingPipeline.meter(
             level = level,
             slotCount = slots.size,
@@ -1687,40 +1652,14 @@ class GlyphLightController(
         )
     }
 
-    private fun centerPairSlots(channels: List<Int>, reversed: Boolean): List<List<Int>> {
-        if (channels.isEmpty()) return emptyList()
-        val count = channels.size
-        val slots = if (count % 2 == 1) {
-            val centerIdx = count / 2
-            val pairCount = count / 2
-            listOf(listOf(channels[centerIdx])) + (1..pairCount).map { pair ->
-                listOf(channels[centerIdx - pair], channels[centerIdx + pair])
-            }
-        } else {
-            val pairCount = count / 2
-            val centerLeft = pairCount - 1
-            val centerRight = pairCount
-            (0 until pairCount).map { offset ->
-                listOf(channels[centerLeft - offset], channels[centerRight + offset])
-            }
-        }
-        return if (reversed) slots.asReversed() else slots
+    private fun centerPairSlots(range: IntRange, singleCenter: Int? = null): List<List<Int>> {
+        val layout = centerLayouts[range]?.takeIf { it.singleCenter == singleCenter }
+            ?: LightCenterLayout(range, singleCenter).also { centerLayouts[range] = it }
+        return layout.slots(reverseDirection)
     }
-
-    private fun brightnessForCenterSlot(index: Int, fullSlots: Int, edgeBrightness: Int): Int {
-        return SignalScalingPipeline.brightnessForSlot(
-            index = index,
-            fullSlots = fullSlots,
-            edgeBrightness = edgeBrightness,
-            fullBrightness = MAX_LIGHT
-        )
-    }
-
-    private fun isCenterDirectionReversed(): Boolean = reverseDirection
 
     private fun submitFrame(colors: IntArray) {
         if (previewDeviceProfile != null) {
-            updateLastSentFrame(colors)
             val spec = deviceSpec ?: return
             previewFrameListener?.invoke(
                 GlyphPreviewFrame.Lights(
@@ -1733,23 +1672,8 @@ class GlyphLightController(
             )
             return
         }
-        try {
-            glyphManager.setFrameColors(colors)
-        } catch (error: Throwable) {
-            invalidateLastSentFrame()
-            throw error
-        }
-
-        updateLastSentFrame(colors)
+        glyphManager.setFrameColors(colors)
         mirrorPreviewFrame(colors)
-    }
-
-    private fun updateLastSentFrame(colors: IntArray) {
-        if (lastSentFrame.size != colors.size) {
-            lastSentFrame = colors.copyOf()
-        } else {
-            colors.copyInto(lastSentFrame)
-        }
     }
 
     private fun submitBlankFrame(spec: DeviceSpec) {
@@ -1786,14 +1710,7 @@ class GlyphLightController(
         submitBlankFrame(spec)
     }
 
-    private fun invalidateLastSentFrame() {
-        if (lastSentFrame.isNotEmpty()) {
-            lastSentFrame = IntArray(0)
-        }
-    }
-
     override fun turnOff() {
-        invalidateLastSentFrame()
         lastPreviewLevel = 0f
         resetLinearPeakTracking()
         resetPulseTrainTracking()
@@ -1938,7 +1855,6 @@ class GlyphLightController(
     override fun previewSpectrumBands(): FloatArray = spectrumBands.copyOf()
 
     private fun releaseSessionForSilence() {
-        invalidateLastSentFrame()
         resetClassicSpectrumSmoothing()
         try {
             glyphManager.turnOff()
@@ -1989,7 +1905,6 @@ class GlyphLightController(
                 false
             } else {
                 glyphManager.openSession()
-                invalidateLastSentFrame()
                 resetClassicSpectrumSmoothing()
                 isSessionOpen = true
                 sessionReleasedForSilence = false
@@ -2002,7 +1917,6 @@ class GlyphLightController(
     }
 
     private fun closeSession() {
-        invalidateLastSentFrame()
         if (!isSessionOpen) return
         try {
             glyphManager.closeSession()

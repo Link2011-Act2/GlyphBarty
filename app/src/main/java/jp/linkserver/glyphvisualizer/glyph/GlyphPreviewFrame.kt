@@ -68,9 +68,9 @@ object GlyphPreviewFrameStore {
         brightness: IntArray,
         force: Boolean = false
     ) {
-        val now = SystemClock.elapsedRealtime()
         val dispatchTarget = synchronized(listeners) {
             if (listeners.isEmpty()) return
+            val now = SystemClock.elapsedRealtime()
             if (!force && now - lastPublishedAtMs < PREVIEW_FRAME_INTERVAL_MS) return
 
             val frame = GlyphPreviewFrame.Lights(
@@ -99,9 +99,9 @@ object GlyphPreviewFrameStore {
     ) {
         if (matrixSize <= 0 || pixels.size != matrixSize * matrixSize) return
 
-        val now = SystemClock.elapsedRealtime()
         val dispatchTarget = synchronized(listeners) {
             if (listeners.isEmpty()) return
+            val now = SystemClock.elapsedRealtime()
             if (!force && now - lastPublishedAtMs < PREVIEW_FRAME_INTERVAL_MS) return
 
             val frame = GlyphPreviewFrame.Matrix(

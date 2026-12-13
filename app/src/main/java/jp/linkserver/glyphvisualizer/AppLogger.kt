@@ -6,8 +6,9 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileWriter
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object AppLogger {
@@ -15,8 +16,10 @@ object AppLogger {
     private const val LOG_FILE = "app.log"
     private const val MAX_SIZE_BYTES = 512 * 1024L  // 512 KB
 
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+    private val dateFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
+        .withZone(ZoneId.systemDefault())
     private val lock = Any()
+    @Volatile
     private var logFile: File? = null
 
     fun init(context: Context) {
@@ -40,9 +43,12 @@ object AppLogger {
         write("I", tag, message, null)
     }
 
+    internal fun formatTimestamp(timeMillis: Long): String =
+        dateFormat.format(Instant.ofEpochMilli(timeMillis))
+
     private fun write(level: String, tag: String, message: String, throwable: Throwable?) {
         val file = logFile ?: return
-        val timestamp = dateFormat.format(Date())
+        val timestamp = formatTimestamp(System.currentTimeMillis())
         val line = buildString {
             append("$timestamp $level/$tag: $message\n")
             if (throwable != null) {

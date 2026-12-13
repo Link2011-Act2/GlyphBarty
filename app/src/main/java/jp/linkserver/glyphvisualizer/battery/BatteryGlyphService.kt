@@ -183,7 +183,13 @@ class BatteryGlyphService : Service(), SensorEventListener {
         if (!charging) return
         when (event.sensor.type) {
             Sensor.TYPE_GRAVITY -> {
-                copyVector(event.values, gravity)
+                if (linearAccelerationSensor == null) {
+                    copyVector(event.values, gravity)
+                } else if (!hasGravitySample) {
+                    // Linear acceleration already excludes gravity. Only its startup gate
+                    // needs this first sample. Face-down detection uses the accelerometer.
+                    sensorManager.unregisterListener(this, event.sensor)
+                }
                 hasGravitySample = true
             }
 
@@ -199,9 +205,11 @@ class BatteryGlyphService : Service(), SensorEventListener {
                     timestampMs = event.timestamp / 1_000_000L
                 )
                 if (gravitySensor == null) {
-                    for (index in 0..2) {
-                        gravity[index] = SENSOR_ALPHA * gravity[index] +
-                            (1f - SENSOR_ALPHA) * event.values[index]
+                    if (linearAccelerationSensor == null) {
+                        for (index in 0..2) {
+                            gravity[index] = SENSOR_ALPHA * gravity[index] +
+                                (1f - SENSOR_ALPHA) * event.values[index]
+                        }
                     }
                     hasGravitySample = true
                 }
@@ -426,22 +434,21 @@ class BatteryGlyphService : Service(), SensorEventListener {
         val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val managerCharging = getSystemService(BatteryManager::class.java)?.isCharging == true
         val chargingStatus = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
+        val charging = plugged != 0 &&
+            (chargingStatus || getSystemService(BatteryManager::class.java)?.isCharging == true)
         val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val fallbackPercent = getSystemService(BatteryManager::class.java)
-            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            ?: 0
         val percent = if (level >= 0 && scale > 0) {
-            (level * 100 / scale).coerceIn(0, 100)
+            level * 100 / scale
         } else {
-            fallbackPercent.coerceIn(0, 100)
+            getSystemService(BatteryManager::class.java)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 0
         }
         return BatterySnapshot(
-            charging = plugged != 0 && (managerCharging || chargingStatus),
-            percent = percent
+            charging = charging,
+            percent = percent.coerceIn(0, 100)
         )
     }
 

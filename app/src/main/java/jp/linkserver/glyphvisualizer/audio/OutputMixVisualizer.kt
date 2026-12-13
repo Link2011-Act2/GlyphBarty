@@ -289,7 +289,6 @@ class OutputMixVisualizer(
 
                     val waveform = ByteArray(captureSize)
                     val monoSamples = FloatArray(captureSize)
-                    val spectrumSamples = FloatArray(captureSize / spectrumDecimation)
                     val spectrumProcessor = SpectrumAnalysisProcessor()
                     val measurement = Visualizer.MeasurementPeakRms()
                     val levelEnvelopeProcessor = LevelEnvelopeProcessor()
@@ -385,13 +384,10 @@ class OutputMixVisualizer(
                                 smoothing = smoothingProvider()
                             )
                         )
-                        // Decimate monoSamples for spectrum analysis
-                        for (i in spectrumSamples.indices) {
-                            spectrumSamples[i] = monoSamples[i * spectrumDecimation]
-                        }
                         val nowMs = SystemClock.elapsedRealtime()
                         val spectrumAnalysis = spectrumProcessor.analyze(
-                            samples = spectrumSamples,
+                            samples = monoSamples,
+                            sampleStride = spectrumDecimation,
                             sampleRateHz = spectrumSampleRate,
                             performanceOptimizationsEnabled =
                                 experimentalPerformanceOptimizationsEnabled,

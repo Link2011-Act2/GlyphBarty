@@ -44,8 +44,11 @@ class GoldyHomeUiTest {
         host.edit().clear().putBoolean("migration_v1",true).putString("hidden_banner_tag",tag).commit()
         val info=app.packageManager.getPackageInfo(app.packageName,0)
         val installed=InstalledVersion(checkNotNull(info.versionName),info.longVersionCode)
+        val apk=GitHubAsset(911, "glyphbarty_test.apk",
+            "https://github.com/Link2011-Act2/GlyphBarty/releases/download/$tag/glyphbarty_test.apk",
+            30_000_000, null)
         val release=GitHubRelease(910,tag,notes="Home update notes",
-            url="https://github.com/Link2011-Act2/GlyphBarty/releases/tag/$tag")
+            url="https://github.com/Link2011-Act2/GlyphBarty/releases/tag/$tag", assets=listOf(apk))
         store.write(StoredUpdateState(cache=UpdateCache(ApkUpdateProfile.repository,ApkUpdateProfile.policy.id,installed,
             installed.name,false,ReleaseCatalog(listOf(release)),System.currentTimeMillis())))
     }

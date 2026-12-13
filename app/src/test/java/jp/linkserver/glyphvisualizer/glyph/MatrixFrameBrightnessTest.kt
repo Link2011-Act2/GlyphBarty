@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatrixFrameBrightnessTest {
+    @Test fun prefilledDestinationIsMaskedAndEncodedAtEveryPhysicalCoordinate() {
+        for ((profile, length) in listOf(GlyphDeviceProfile.PHONE3_MATRIX to 25, GlyphDeviceProfile.PHONE4A_PRO_MATRIX to 13)) {
+            val heights = GlyphMatrixPreviewGeometry.columnHeights(profile, length)
+            val source = IntArray(length * length) { it % 256 }
+            val result = IntArray(source.size) { -1 }
+            MatrixFrameBrightness.copyToSdk(source, result, length, heights)
+            for (index in source.indices) {
+                val height = heights[index % length]
+                val top = (length - height) / 2
+                val expected = if (index / length in top until top + height) {
+                    (source[index] * 4095 + 127) / 255
+                } else 0
+                assertEquals(expected, result[index])
+            }
+        }
+    }
+
     @Test fun endpointsIntermediateLevelsAndRelativeOrderCoverFullSdkRange() {
         assertEquals(0, MatrixFrameBrightness.toSdk(0))
         assertEquals(4095, MatrixFrameBrightness.toSdk(255))

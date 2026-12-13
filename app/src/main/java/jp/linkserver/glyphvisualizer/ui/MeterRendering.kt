@@ -292,7 +292,7 @@ private class NativeDetailedMeterView @JvmOverloads constructor(
             }
             val barHeight = maxHeight * segmentRatio
             val top = maxHeight - barHeight
-            val intensity = model.segmentLevels.getOrElse(segment) { 0f }.coerceIn(0f, 1f)
+            val intensity = model.levelAt(segment)
 
             rect.set(left, top, left + segmentWidth, maxHeight)
             paint.color = inactiveColor
@@ -500,16 +500,14 @@ private class NativeSpectrumMeterView @JvmOverloads constructor(
     }
 
     fun setLiveFrame(frame: CaptureLiveFrame) {
-        val nextBands = normalizedSpectrumMeterBands(
+        targetBands = normalizedSpectrumMeterBands(
             frame.spectrumBands,
             glyphMode,
             deviceProfile,
-            recordingLightIncluded
+            recordingLightIncluded,
+            output = targetBands
         )
         targetLevel = frame.level.coerceIn(0f, 1f)
-        if (!targetBands.contentEquals(nextBands)) {
-            targetBands = nextBands
-        }
         if (displayedBands.size != targetBands.size) {
             displayedBands = targetBands.copyOf()
         }
@@ -551,7 +549,7 @@ private class NativeSpectrumMeterView @JvmOverloads constructor(
     private fun scheduleAnimation() {
         if (!isAttachedToWindow) {
             displayedLevel = targetLevel
-            displayedBands = targetBands.copyOf()
+            targetBands.copyInto(displayedBands)
             invalidate()
             return
         }
@@ -582,7 +580,7 @@ private class NativeSpectrumMeterView @JvmOverloads constructor(
         val bandsSettled = displayedBands.indices.all { abs(displayedBands[it] - targetBands[it]) <= 0.002f }
         if (levelSettled && bandsSettled) {
             displayedLevel = targetLevel
-            displayedBands = targetBands.copyOf()
+            targetBands.copyInto(displayedBands)
             lastAnimationFrameNanos = 0L
             invalidate()
         } else {
@@ -615,6 +613,10 @@ private class NativeMeterStatsView @JvmOverloads constructor(
     private var labelColor = android.graphics.Color.DKGRAY
     private var useNothingFont = false
     private var lastFrame = CaptureLiveFrame()
+    private var spectrumBands = FloatArray(0)
+    private var displayedPercent = -1
+    private var displayedActiveSegments = -1
+    private var displayedSegmentCount = -1
 
     init {
         gravity = Gravity.CENTER
@@ -665,18 +667,20 @@ private class NativeMeterStatsView @JvmOverloads constructor(
         lastFrame = frame
         val activeSegments: Int
         val segmentCount: Int
+        val level = frame.level.coerceIn(0f, 1f)
         if (spectrumMode) {
-            val bands = normalizedSpectrumMeterBands(
+            spectrumBands = normalizedSpectrumMeterBands(
                 frame.spectrumBands,
                 glyphMode,
                 deviceProfile,
-                recordingLightIncluded
+                recordingLightIncluded,
+                output = spectrumBands
             )
-            segmentCount = bands.size
-            activeSegments = bands.count { it * frame.level.coerceIn(0f, 1f) > 0.001f }
+            segmentCount = spectrumBands.size
+            activeSegments = spectrumBands.count { it * level > 0.001f }
         } else if (lightweightMode) {
             segmentCount = 16
-            activeSegments = (frame.level.coerceIn(0f, 1f) * segmentCount).toInt().coerceIn(0, segmentCount)
+            activeSegments = (level * segmentCount).toInt().coerceIn(0, segmentCount)
         } else {
             val model = buildUiMeterModel(
                 level = frame.level,
@@ -691,8 +695,16 @@ private class NativeMeterStatsView @JvmOverloads constructor(
             activeSegments = model.activeSegments
             segmentCount = model.segmentCount
         }
-        levelValueView.text = "${(frame.level.coerceIn(0f, 1f) * 100f).toInt()}%"
-        segmentsValueView.text = "$activeSegments / $segmentCount"
+        val percent = (level * 100f).toInt()
+        if (percent != displayedPercent) {
+            levelValueView.text = "$percent%"
+            displayedPercent = percent
+        }
+        if (activeSegments != displayedActiveSegments || segmentCount != displayedSegmentCount) {
+            segmentsValueView.text = "$activeSegments / $segmentCount"
+            displayedActiveSegments = activeSegments
+            displayedSegmentCount = segmentCount
+        }
     }
 
     private fun setupStatColumn(column: LinearLayout, labelView: TextView, valueView: TextView) {
@@ -819,7 +831,7 @@ internal fun MeterCanvas(
                     }
                     val barHeight = maxHeight * segmentRatio
                     val top = maxHeight - barHeight
-                    val intensity = meterModel.segmentLevels.getOrElse(segment) { 0f }.coerceIn(0f, 1f)
+                    val intensity = meterModel.levelAt(segment)
 
                     drawRoundRect(
                         color = inactiveColor,

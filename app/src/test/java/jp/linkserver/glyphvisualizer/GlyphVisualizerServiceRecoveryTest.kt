@@ -245,7 +245,10 @@ class GlyphVisualizerServiceRecoveryTest {
     @Test fun continuousApiErrorsReconnectAndFailedReinitializationKeepsFutureRecovery() {
         RecoveryVisualizerShadow.waveformStatus = Visualizer.ERROR_DEAD_OBJECT
         startWorker()
-        awaitCondition { RecoveryVisualizerShadow.reads.get() > 0 }
+        // The shadow counts the read before the watchdog records the first error's timestamp.
+        awaitCondition {
+            RecoveryVisualizerShadow.reads.get() > 0 && workerHealth() == VisualizerCaptureHealth.API_PENDING
+        }
         mainLooper.idleFor(Duration.ofSeconds(2))
         awaitCondition { pending != null }
         RecoveryVisualizerShadow.failCreation = true

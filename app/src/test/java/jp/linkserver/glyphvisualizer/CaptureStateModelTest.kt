@@ -122,6 +122,36 @@ class CaptureStateModelTest {
     }
 
     @Test
+    fun directMeterDispatchKeepsRegistrationOrderAcrossDetachAndVisibilityChanges() {
+        CaptureUiStore.update { it.copy(meterVisibleEnabled = true) }
+        CaptureUiStore.setUiVisible(false)
+        val calls = mutableListOf<String>()
+        val second: (CaptureLiveFrame) -> Unit = { calls += "second" }
+        val first: (CaptureLiveFrame) -> Unit = {
+            calls += "first"
+            CaptureUiStore.unregisterDirectMeterFrameListener(second)
+        }
+        fun publish() = CaptureUiStore.publishDirectLiveFrame(0.7f, 0.9f, 12, floatArrayOf(0.4f))
+        CaptureUiStore.registerDirectMeterFrameListener(first)
+        CaptureUiStore.registerDirectMeterFrameListener(second)
+        CaptureUiStore.registerDirectMeterFrameListener(first)
+        try {
+            publish()
+            assertTrue(calls.isEmpty())
+            CaptureUiStore.setUiVisible(true)
+            publish()
+            publish()
+            assertEquals(listOf("first", "second", "first"), calls)
+            CaptureUiStore.setUiVisible(false)
+            publish()
+            assertEquals(3, calls.size)
+        } finally {
+            CaptureUiStore.unregisterDirectMeterFrameListener(first)
+            CaptureUiStore.unregisterDirectMeterFrameListener(second)
+        }
+    }
+
+    @Test
     fun uiVisibilityRecreationBoundary_keepsServiceAndPreferenceState() {
         CaptureUiStore.update {
             it.copy(

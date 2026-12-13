@@ -19,7 +19,6 @@ import jp.linkserver.glyphvisualizer.audio.MediaSessionPlaybackGate
 import jp.linkserver.glyphvisualizer.audio.MediaTrackTitleChangeDetector
 import jp.linkserver.glyphvisualizer.update.isIntDevBuild
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.pow
@@ -185,8 +184,7 @@ class GlyphMatrixController(
     private var spectrumBands = FloatArray(0)
     private var rawSpectrumPeak = 0f
     private var waveformSamples = FloatArray(0)
-    private var leftWaveformSamples = FloatArray(0)
-    private var rightWaveformSamples = FloatArray(0)
+    private var resampledSpectrum = FloatArray(0)
     private var smoothedSpectrumBands = FloatArray(0)
     private var silenceStartedAt = 0L
     private var matrixTurnedOffForSilence = false
@@ -216,6 +214,11 @@ class GlyphMatrixController(
     private var lastRenderSignature = Long.MIN_VALUE
     private var cachedBrightnessLut = IntArray(0)
     private var cachedBrightnessLutGamma = Float.NaN
+    private var pixelBrightness: MatrixPixelBrightness? = null
+    private var radialGeometry: RadialSpectrumGeometry? = null
+    private var pulseGridGeometry: PulseGridGeometry? = null
+    private var rippleColors = IntArray(0)
+    private var reelRim: OpenReelRim? = null
     private var lastRenderedMode: GlyphPatternRenderMode? = null
     private var lastRowBrightnessByRow = IntArray(0)
     private var lastSpectrumFullPxByColumn = IntArray(0)
@@ -727,8 +730,11 @@ class GlyphMatrixController(
     }
 
     override fun setOutputGamma(gamma: Float) {
-        outputGamma = gamma.coerceIn(0.6f, 2.6f)
+        val next = gamma.coerceIn(0.6f, 2.6f)
+        if (next == outputGamma) return
+        outputGamma = next
         cachedBrightnessLutGamma = Float.NaN
+        pixelBrightness = null
     }
 
     override fun setLevelAutoScaleEnabled(enabled: Boolean) {
@@ -837,9 +843,10 @@ class GlyphMatrixController(
         } else {
             this.spectrumBands = normalizeSpectrumBands(applySpectrumSmoothing(resampled), rawSpectrumPeak)
         }
-        this.waveformSamples = waveformSamples?.copyOf() ?: FloatArray(0)
-        this.leftWaveformSamples = leftWaveformSamples?.copyOf() ?: FloatArray(0)
-        this.rightWaveformSamples = rightWaveformSamples?.copyOf() ?: FloatArray(0)
+        // The Matrix oscilloscope uses mono. Stereo samples still go to the Inspector.
+        val waveSize = waveformSamples?.size ?: 0
+        if (this.waveformSamples.size != waveSize) this.waveformSamples = FloatArray(waveSize)
+        waveformSamples?.copyInto(this.waveformSamples)
     }
 
     private fun applySpectrumSmoothing(input: FloatArray): FloatArray {
@@ -862,7 +869,8 @@ class GlyphMatrixController(
 
     private fun downsampleBands(input: FloatArray, targetCount: Int): FloatArray {
         if (input.size <= targetCount) return input
-        val out = FloatArray(targetCount)
+        if (resampledSpectrum.size != targetCount) resampledSpectrum = FloatArray(targetCount)
+        val out = resampledSpectrum
         for (i in 0 until targetCount) {
             val f0 = (i.toFloat() / targetCount) * input.size
             val f1 = ((i + 1f) / targetCount) * input.size
@@ -1091,10 +1099,11 @@ class GlyphMatrixController(
         if (matrixTrackTitleEnabled && openReelPlayback != null) updateTrackTitle(openReelPlayback, now, retainSession)
         val holdOpenReelFrameForPause =
             openReelPlayback?.motionPaused == true
-        var silenceDecision = MatrixAudioSilencePolicy.evaluate(
+        val silenceElapsedMs = if (silenceStartedAt > 0L) now - silenceStartedAt else 0L
+        val silenceDecision = MatrixAudioSilencePolicy.evaluate(
             renderMode = renderMode,
             activity = visualActivity,
-            silenceElapsedMs = 0L,
+            silenceElapsedMs = silenceElapsedMs,
             holdOpenReelFrameForPause = holdOpenReelFrameForPause,
         )
         if (
@@ -1113,20 +1122,7 @@ class GlyphMatrixController(
             spectrumOverallLevelEnvelope.reset()
             spectrumVisualDynamicsState.reset()
         }
-        val silenceElapsedMs = if (isSilent) {
-            if (silenceStartedAt <= 0L) {
-                silenceStartedAt = now
-            }
-            now - silenceStartedAt
-        } else {
-            0L
-        }
-        silenceDecision = MatrixAudioSilencePolicy.evaluate(
-            renderMode = renderMode,
-            activity = visualActivity,
-            silenceElapsedMs = silenceElapsedMs,
-            holdOpenReelFrameForPause = holdOpenReelFrameForPause,
-        )
+        if (isSilent && silenceStartedAt <= 0L) silenceStartedAt = now
         val silenceDrainsBeforeRelease = silenceDecision.drainsBeforeRelease
         val renderingSilenceDrain = isSilent && silenceDrainsBeforeRelease
         val rippleDrainProgress = if (renderingSilenceDrain && renderMode == GlyphPatternRenderMode.MATRIX_RIPPLE) {
@@ -1374,7 +1370,7 @@ class GlyphMatrixController(
         fun drawSpectrum(centerLowToHigh: Boolean, anchorBottom: Boolean = false) {
             val centerY = matrixLength / 2
             val maxPixelsByColumn = buildColumnMaxPixels(matrixLength, matrixProfile)
-            val bandIndexByColumn = if (spectrumBands.isNotEmpty() && experimentalPerformanceOptimizationsEnabled) {
+            val bandIndexByColumn = if (spectrumBands.isNotEmpty()) {
                 buildSpectrumBandIndexMap(matrixLength, spectrumBands.size, centerLowToHigh, reverseDirection)
             } else {
                 null
@@ -1384,23 +1380,8 @@ class GlyphMatrixController(
             }
 
             fun sampleBandForColumn(x: Int): Float {
-                if (spectrumBands.isNotEmpty()) {
-                    val idx = bandIndexByColumn?.get(x) ?: run {
-                        val sampledX = if (!centerLowToHigh && reverseDirection) {
-                            matrixLength - 1 - x
-                        } else {
-                            x
-                        }
-                        val rawRatio = if (centerLowToHigh) {
-                            val center = (matrixLength - 1f) / 2f
-                            if (center <= 0f) 0f else (kotlin.math.abs(sampledX - center) / center).coerceIn(0f, 1f)
-                        } else {
-                            if (matrixLength <= 1) 0f else (sampledX / (matrixLength - 1f)).coerceIn(0f, 1f)
-                        }
-                        val ratio = if (centerLowToHigh && reverseDirection) 1f - rawRatio else rawRatio
-                        (ratio * (spectrumBands.size - 1)).roundToInt().coerceIn(0, spectrumBands.lastIndex)
-                    }
-                    return spectrumBands[idx].coerceIn(0f, 1f)
+                if (bandIndexByColumn != null) {
+                    return spectrumBands[bandIndexByColumn[x]].coerceIn(0f, 1f)
                 }
                 val sampledX = if (!centerLowToHigh && reverseDirection) {
                     matrixLength - 1 - x
@@ -1519,20 +1500,19 @@ class GlyphMatrixController(
         }
 
         fun drawWaveField() {
-            val elapsedMs = if (lastRenderAt <= 0L) frameIntervalMs else frameIntervalMs
-            wavePhase += (elapsedMs.toFloat() / 1000f) * (2.8f + (highEnergy * 4.2f))
+            wavePhase += (frameIntervalMs.toFloat() / 1000f) * (2.8f + (highEnergy * 4.2f))
             val maxPixelsByColumn = buildColumnMaxPixels(matrixLength, matrixProfile)
             for (x in 0 until matrixLength) {
                 val columnHeight = maxPixelsByColumn[x].coerceAtLeast(1)
                 val topPadding = (matrixLength - columnHeight) / 2
                 val ratio = if (matrixLength <= 1) 0f else x / (matrixLength - 1f)
                 val band = sampleBandForRatio(ratio)
+                val phase = wavePhase + ratio * 6.5f
+                val envelope = (renderLevel * (0.10f + band * 0.90f)).coerceIn(0f, 1f)
                 for (localY in 0 until columnHeight) {
                     val y = topPadding + localY
-                    val normX = if (matrixLength <= 1) 0f else x / (matrixLength - 1f)
                     val normY = if (columnHeight <= 1) 0f else localY / (columnHeight - 1f)
-                    val wave = ((sin(wavePhase + (normX * 6.5f) - (normY * 5.5f) + band * 2.5f) + 1f) * 0.5f)
-                    val envelope = (renderLevel * (0.10f + band * 0.90f)).coerceIn(0f, 1f)
+                    val wave = ((sin(phase - (normY * 5.5f) + band * 2.5f) + 1f) * 0.5f)
                     val brightness = (wave * envelope * MATRIX_WAVE_FIELD_BRIGHTNESS_BOOST).coerceIn(0f, 1f)
                     if (brightness <= 0.02f) continue
                     frameBuffer[y * matrixLength + x] = brightnessToMatrixColor(brightness)
@@ -1581,8 +1561,7 @@ class GlyphMatrixController(
             for (x in 0 until matrixLength) {
                 val columnOffset = x * rowCount
                 for (y in 0 until matrixLength) {
-                    val historyRow = y.coerceIn(0, rowCount - 1)
-                    val brightness = spectrogramHistory[columnOffset + historyRow]
+                    val brightness = spectrogramHistory[columnOffset + y]
                     if (brightness <= 0.02f) continue
                     frameBuffer[y * matrixLength + x] = brightnessToMatrixColor(brightness)
                 }
@@ -1749,35 +1728,27 @@ class GlyphMatrixController(
         }
 
         fun drawRadialSpectrum() {
+            val geometry = radialGeometry?.takeIf { it.length == matrixLength }
+                ?: RadialSpectrumGeometry(matrixLength).also { radialGeometry = it }
             val center = (matrixLength - 1f) / 2f
             val innerRadius = (matrixLength * 0.22f).coerceAtLeast(2f)
             val outerRadius = (matrixLength * 0.69f).coerceAtMost(center * 1.42f)
             val availableLength = if (reverseDirection) outerRadius else (outerRadius - innerRadius).coerceAtLeast(1f)
-            for (y in 0 until matrixLength) {
-                for (x in 0 until matrixLength) {
-                    val dx = x - center
-                    val dy = y - center
-                    val radius = kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                    if ((!reverseDirection && radius < innerRadius) || radius > outerRadius) continue
-                    val angleRatio = ((atan2(dy, dx) + Math.PI).toFloat() / (Math.PI.toFloat() * 2f))
-                        .coerceIn(0f, 1f)
-                    val rotatedRatio = (angleRatio + 0.75f) % 1f
-                    val symmetricRatio = (abs(rotatedRatio - 0.5f) * 2f).coerceIn(0f, 1f)
-                    val band = sampleBandForRatio(symmetricRatio)
-                    val virtualLength = availableLength * (band * renderLevel).coerceIn(0f, 1f)
-                    val radialPosition = if (reverseDirection) outerRadius - radius else radius - innerRadius
-                    val distanceFromTip = virtualLength - radialPosition
-                    val brightness = when {
-                        radialPosition < virtualLength.toInt() -> COLOR_ON
-                        binaryMode -> COLOR_OFF
-                        distanceFromTip > 0f ->
-                            (distanceFromTip * COLOR_ON).roundToInt().coerceIn(COLOR_OFF, COLOR_ON)
-                        else -> COLOR_OFF
-                    }
-                    if (brightness > COLOR_OFF) {
-                        frameBuffer[y * matrixLength + x] = max(frameBuffer[y * matrixLength + x], brightness)
-                    }
+            for (index in frameBuffer.indices) {
+                val radius = geometry.radii[index]
+                if ((!reverseDirection && radius < innerRadius) || radius > outerRadius) continue
+                val band = sampleBandForRatio(geometry.bandRatios[index])
+                val virtualLength = availableLength * (band * renderLevel).coerceIn(0f, 1f)
+                val radialPosition = if (reverseDirection) outerRadius - radius else radius - innerRadius
+                val distanceFromTip = virtualLength - radialPosition
+                val brightness = when {
+                    radialPosition < virtualLength.toInt() -> COLOR_ON
+                    binaryMode -> COLOR_OFF
+                    distanceFromTip > 0f ->
+                        (distanceFromTip * COLOR_ON).roundToInt().coerceIn(COLOR_OFF, COLOR_ON)
+                    else -> COLOR_OFF
                 }
+                if (brightness > COLOR_OFF) frameBuffer[index] = max(frameBuffer[index], brightness)
             }
         }
 
@@ -1838,22 +1809,8 @@ class GlyphMatrixController(
                 putPixel(xi, yi, brightness)
             }
 
-            fun drawDottedCircle(
-                reelCenterX: Float,
-                reelCenterY: Float,
-                radius: Float,
-                brightness: Float
-            ) {
-                val steps = max(40, (radius * 12f).roundToInt())
-                for (step in 0 until steps) {
-                    val angle = step / steps.toFloat() * Math.PI.toFloat() * 2f
-                    plotPoint(
-                        reelCenterX + cos(angle) * radius,
-                        reelCenterY + sin(angle) * radius,
-                        brightness
-                    )
-                }
-            }
+            val rim = reelRim?.takeIf { it.radius == reelRadius }
+                ?: OpenReelRim(reelRadius).also { reelRim = it }
 
             fun drawLine(
                 x0: Float,
@@ -1872,9 +1829,16 @@ class GlyphMatrixController(
             }
 
             fun drawReel(reelCenterX: Float, reelCenterY: Float, phase: Float) {
-                drawDottedCircle(reelCenterX, reelCenterY, reelRadius, 1f)
-                for (y in 0 until matrixLength) {
-                    for (x in 0 until matrixLength) {
+                for (step in rim.x.indices) {
+                    plotPoint(reelCenterX + rim.x[step], reelCenterY + rim.y[step], 1f)
+                }
+                // Include the fractional centres used during track swaps.
+                val left = (reelCenterX - hubRadius).toInt().coerceAtLeast(0)
+                val right = (reelCenterX + hubRadius).toInt().coerceAtMost(matrixLength - 1)
+                val top = (reelCenterY - hubRadius).toInt().coerceAtLeast(0)
+                val bottom = (reelCenterY + hubRadius).toInt().coerceAtMost(matrixLength - 1)
+                for (y in top..bottom) {
+                    for (x in left..right) {
                         val dx = x - reelCenterX
                         val dy = y - reelCenterY
                         val distance = kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
@@ -1888,11 +1852,13 @@ class GlyphMatrixController(
                     val angle = phase + slot * Math.PI.toFloat()
                     val slotInner = hubRadius + 0.9f
                     val slotOuter = (reelRadius * 0.70f).coerceAtLeast(slotInner + 1.2f)
+                    val dx = cos(angle)
+                    val dy = sin(angle)
                     drawLine(
-                        reelCenterX + cos(angle) * slotInner,
-                        reelCenterY + sin(angle) * slotInner,
-                        reelCenterX + cos(angle) * slotOuter,
-                        reelCenterY + sin(angle) * slotOuter,
+                        reelCenterX + dx * slotInner,
+                        reelCenterY + dy * slotInner,
+                        reelCenterX + dx * slotOuter,
+                        reelCenterY + dy * slotOuter,
                         1f
                     )
                 }
@@ -1921,43 +1887,27 @@ class GlyphMatrixController(
         }
 
         fun drawPulseGrid() {
-            val maxPixelsByColumn = buildColumnMaxPixels(matrixLength, matrixProfile)
-            val centerX = (matrixLength - 1f) / 2f
-            val centerY = (matrixLength - 1f) / 2f
-            val maxRadius = max(centerX, centerY).coerceAtLeast(1f)
-            for (x in 0 until matrixLength) {
-                val columnHeight = maxPixelsByColumn[x].coerceAtLeast(1)
-                val topPadding = (matrixLength - columnHeight) / 2
-                for (localY in 0 until columnHeight) {
-                    val y = topPadding + localY
-                    val dx = x - centerX
-                    val dy = y - centerY
-                    val radialRatio = kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                        .div(maxRadius)
-                        .coerceIn(0f, 1f)
-                    val verticalRatio = if (columnHeight <= 1) 0.5f else (localY / (columnHeight - 1f)).coerceIn(0f, 1f)
-                    val hash = ((x * 73856093) xor (y * 19349663) xor (matrixLength * 83492791) xor pulseGridSeed) and 0x7fffffff
-                    val randomUnit = (hash % 10_000) / 9_999f
-                    val randomOffset = (randomUnit - 0.5f) * 0.34f
-                    val structuredRatio = ((radialRatio * 0.72f) + (verticalRatio * 0.18f) + 0.05f + randomOffset)
-                        .coerceIn(0f, 1f)
-                    val bandRatio = if (reverseDirection) 1f - structuredRatio else structuredRatio
-                    val pixelBand = sampleBandForRatio(bandRatio)
-                    val brightness = (
-                        (0.05f + pixelBand * 0.95f) *
-                            renderLevel *
-                            MATRIX_PULSE_GRID_BRIGHTNESS_BOOST
-                        ).coerceIn(0f, 1f)
-                    if (brightness > 0.015f) {
-                        frameBuffer[y * matrixLength + x] = brightnessToMatrixColor(brightness)
-                    }
-                }
+            val heights = buildColumnMaxPixels(matrixLength, matrixProfile)
+            val geometry = pulseGridGeometry?.takeIf { it.heights === heights && it.seed == pulseGridSeed }
+                ?: PulseGridGeometry(heights, pulseGridSeed).also { pulseGridGeometry = it }
+            for (index in geometry.bandRatios.indices) {
+                val ratio = geometry.bandRatios[index]
+                if (ratio < 0f) continue
+                val pixelBand = sampleBandForRatio(if (reverseDirection) 1f - ratio else ratio)
+                val brightness = (
+                    (0.05f + pixelBand * 0.95f) * renderLevel * MATRIX_PULSE_GRID_BRIGHTNESS_BOOST
+                ).coerceIn(0f, 1f)
+                if (brightness > 0.015f) frameBuffer[index] = brightnessToMatrixColor(brightness)
             }
         }
 
         fun drawRipple() {
-            val elapsedMs = if (lastRenderAt <= 0L) frameIntervalMs else frameIntervalMs
-            ripplePhase += (elapsedMs.toFloat() / 1000f) * (2.1f + renderLevel * 3.4f)
+            ripplePhase += (frameIntervalMs.toFloat() / 1000f) * (2.1f + renderLevel * 3.4f)
+            // Half-pixel centres also have integral 2 * squared distance. Compute each
+            // radius's sine and color once for this phase, without quantizing the radius.
+            val colorCount = (matrixLength - 1) * (matrixLength - 1) + 1
+            if (rippleColors.size != colorCount) rippleColors = IntArray(colorCount)
+            rippleColors.fill(-1)
             val maxPixelsByColumn = buildColumnMaxPixels(matrixLength, matrixProfile)
             val centerX = (matrixLength - 1f) / 2f
             val centerY = (matrixLength - 1f) / 2f
@@ -1979,14 +1929,20 @@ class GlyphMatrixController(
                     val y = topPadding + localY
                     val dx = x - centerX
                     val dy = y - centerY
-                    val distance = kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                    val radius = (distance / maxRadius).coerceIn(0f, 1f)
-                    val ripple = ((sin((radius * 11f) - (ripplePhase * 4.2f)) + 1f) * 0.5f)
-                    val radiusWindow = (1f - (abs(radius - activeRadius) * 2.4f)).coerceIn(0f, 1f)
-                    val envelope = ((0.32f + renderLevel * 0.68f) * (0.48f + radiusWindow * 0.52f) * drainFade).coerceIn(0f, 1f)
-                    val brightness = (ripple * envelope * MATRIX_RIPPLE_BRIGHTNESS_BOOST).coerceIn(0f, 1f)
-                    if (brightness <= 0.03f) continue
-                    frameBuffer[y * matrixLength + x] = brightnessToMatrixColor(brightness)
+                    val squared = dx * dx + dy * dy
+                    val key = (squared * 2f).toInt()
+                    var color = rippleColors[key]
+                    if (color < 0) {
+                        val distance = kotlin.math.sqrt(squared.toDouble()).toFloat()
+                        val radius = (distance / maxRadius).coerceIn(0f, 1f)
+                        val ripple = ((sin((radius * 11f) - (ripplePhase * 4.2f)) + 1f) * 0.5f)
+                        val radiusWindow = (1f - (abs(radius - activeRadius) * 2.4f)).coerceIn(0f, 1f)
+                        val envelope = ((0.32f + renderLevel * 0.68f) * (0.48f + radiusWindow * 0.52f) * drainFade).coerceIn(0f, 1f)
+                        val brightness = (ripple * envelope * MATRIX_RIPPLE_BRIGHTNESS_BOOST).coerceIn(0f, 1f)
+                        color = if (brightness <= 0.03f) COLOR_OFF else brightnessToMatrixColor(brightness)
+                        rippleColors[key] = color
+                    }
+                    frameBuffer[y * matrixLength + x] = color
                 }
             }
             if (renderingSilenceDrain) {
@@ -2094,28 +2050,9 @@ class GlyphMatrixController(
                         lastCircleBrightnessByRing[ringIndex] = brightness
                     }
                 } else {
-                    val ringIndexByPixel = if (experimentalPerformanceOptimizationsEnabled) {
-                        buildCircleRingIndexMap(matrixLength, reverseDirection)
-                    } else {
-                        null
-                    }
-                    val center = (matrixLength - 1) / 2f
-                    val maxRadius = (matrixLength - 1) / 2f
+                    val ringIndexByPixel = buildCircleRingIndexMap(matrixLength, reverseDirection)
                     for (index in frameBuffer.indices) {
-                        val ringIndex = ringIndexByPixel?.get(index) ?: run {
-                            val y = index / matrixLength
-                            val x = index % matrixLength
-                            val dx = x - center
-                            val dy = y - center
-                            val distance = kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                            if (distance > maxRadius) {
-                                -1
-                            } else if (reverseDirection) {
-                                ((maxRadius - distance).coerceAtLeast(0f)).toInt().coerceIn(0, circleRingCount - 1)
-                            } else {
-                                distance.toInt().coerceIn(0, circleRingCount - 1)
-                            }
-                        }
+                        val ringIndex = ringIndexByPixel[index]
                         if (ringIndex < 0) continue
                         val brightness = ringBrightnessForMeter(ringIndex)
                         if (brightness > 0) {
@@ -2769,11 +2706,11 @@ class GlyphMatrixController(
     }
 
     private fun brightnessToMatrixColor(value: Float): Int {
-        val safe = value.coerceIn(0f, 1f)
-        if (binaryMode) {
-            return if (safe >= 0.5f) COLOR_ON else COLOR_OFF
-        }
-        return (safe.pow(outputGamma) * COLOR_ON).roundToInt().coerceIn(COLOR_OFF, COLOR_ON)
+        if (binaryMode) return if (value >= 0.5f) COLOR_ON else COLOR_OFF
+        if (value >= 1f) return COLOR_ON
+        if (value <= 0f) return COLOR_OFF
+        val curve = pixelBrightness ?: MatrixPixelBrightness(outputGamma).also { pixelBrightness = it }
+        return curve.color(value)
     }
 
     private fun ensureRainState() {
@@ -2798,29 +2735,9 @@ class GlyphMatrixController(
     }
 
     private fun shiftSpectrogramHistory(rowCount: Int) {
-        if (reverseDirection) {
-            for (x in 0 until rowCount - 1) {
-                val dstOffset = x * rowCount
-                val srcOffset = (x + 1) * rowCount
-                spectrogramHistory.copyInto(
-                    destination = spectrogramHistory,
-                    destinationOffset = dstOffset,
-                    startIndex = srcOffset,
-                    endIndex = srcOffset + rowCount
-                )
-            }
-        } else {
-            for (x in (rowCount - 1) downTo 1) {
-                val dstOffset = x * rowCount
-                val srcOffset = (x - 1) * rowCount
-                spectrogramHistory.copyInto(
-                    destination = spectrogramHistory,
-                    destinationOffset = dstOffset,
-                    startIndex = srcOffset,
-                    endIndex = srcOffset + rowCount
-                )
-            }
-        }
+        val start = if (reverseDirection) rowCount else 0
+        val destination = if (reverseDirection) 0 else rowCount
+        spectrogramHistory.copyInto(spectrogramHistory, destination, start, start + spectrogramHistory.size - rowCount)
     }
 
     private fun resetPatternVisualState() {

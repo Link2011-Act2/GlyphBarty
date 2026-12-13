@@ -74,9 +74,9 @@ object GlyphAnalysisFrameStore {
         leftWaveformSamples: FloatArray,
         rightWaveformSamples: FloatArray
     ) {
-        val now = SystemClock.elapsedRealtime()
         val dispatchTarget = synchronized(listeners) {
             if (listeners.isEmpty()) return
+            val now = SystemClock.elapsedRealtime()
             if (now - lastPublishedAtMs < FRAME_INTERVAL_MS) return
 
             val frame = GlyphAnalysisFrame(

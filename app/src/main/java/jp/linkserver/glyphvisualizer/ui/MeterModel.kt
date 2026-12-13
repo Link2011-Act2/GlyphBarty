@@ -1,17 +1,46 @@
 package jp.linkserver.glyphvisualizer.ui
 
 import jp.linkserver.glyphvisualizer.glyph.GlyphDeviceProfile
+import jp.linkserver.glyphvisualizer.glyph.GlyphPatternKind
 import jp.linkserver.glyphvisualizer.glyph.GlyphPatternRegistry
 
 internal data class UiMeterModel(
     val segmentCount: Int,
-    val activeSegments: Int,
-    val segmentLevels: List<Float>,
+    private val fullSteps: Int,
+    private val edgeFraction: Float,
     val usesGlyphBrightnessPreview: Boolean,
     val usesSymmetricCenterLayout: Boolean = false,
     val symmetricSeedCount: Int = 1,
     val centerDirectionReversed: Boolean = false
-)
+) {
+    val activeSegments: Int
+        get() {
+            if (!usesSymmetricCenterLayout) return fullSteps + if (edgeFraction > 0.001f) 1 else 0
+            var count = 0
+            for (index in 0 until segmentCount) {
+                if (levelAt(index) > 0.001f) count++
+            }
+            return count
+        }
+
+    fun levelAt(index: Int): Float {
+        if (index !in 0 until segmentCount) return 0f
+        val step = if (usesSymmetricCenterLayout) {
+            // Segments at the same distance from the center light up together.
+            val right = segmentCount / 2
+            val left = right - (symmetricSeedCount - 1)
+            val distance = maxOf(left - index, index - right, 0)
+            if (centerDirectionReversed) maxOf(left, segmentCount - 1 - right) - distance else distance
+        } else {
+            index
+        }
+        return when {
+            step < fullSteps -> 1f
+            step == fullSteps -> edgeFraction
+            else -> 0f
+        }
+    }
+}
 
 internal const val DEFAULT_SPECTRUM_METER_BANDS = 25
 
@@ -35,18 +64,22 @@ internal fun normalizedSpectrumMeterBands(
     source: FloatArray,
     glyphMode: String,
     deviceProfile: GlyphDeviceProfile,
-    recordingLightIncluded: Boolean
+    recordingLightIncluded: Boolean,
+    output: FloatArray? = null
 ): FloatArray {
-    val targetCount = spectrumMeterBandCount(glyphMode, deviceProfile, recordingLightIncluded)
-    if (source.isEmpty()) return FloatArray(targetCount)
-    if (source.size == targetCount) {
-        return FloatArray(targetCount) { index -> source[index].coerceIn(0f, 1f) }
+    val count = spectrumMeterBandCount(glyphMode, deviceProfile, recordingLightIncluded)
+    val bands = output?.takeIf { it.size == count && it !== source } ?: FloatArray(count)
+    when {
+        source.isEmpty() -> bands.fill(0f)
+        source.size == count -> {
+            for (i in bands.indices) bands[i] = source[i].coerceIn(0f, 1f)
+        }
+        count == 1 -> bands[0] = source[0].coerceIn(0f, 1f)
+        else -> {
+            for (i in bands.indices) bands[i] = sampleSpectrumBand(source, i / (count - 1f))
+        }
     }
-    if (targetCount == 1) return floatArrayOf(source[0].coerceIn(0f, 1f))
-    return FloatArray(targetCount) { index ->
-        val position = index / (targetCount - 1f)
-        sampleSpectrumBand(source, position)
-    }
+    return bands
 }
 
 private fun sampleSpectrumBand(source: FloatArray, position: Float): Float {
@@ -70,11 +103,10 @@ internal fun buildUiMeterModel(
     reverseDirection: Boolean
 ): UiMeterModel {
     if (!glyphMeterPreviewEnabled) {
-        val legacySegments = meterSegments.coerceIn(0, 16)
         return UiMeterModel(
             segmentCount = 16,
-            activeSegments = legacySegments,
-            segmentLevels = List(16) { index -> if (index < legacySegments) 1f else 0f },
+            fullSteps = meterSegments.coerceIn(0, 16),
+            edgeFraction = 0f,
             usesGlyphBrightnessPreview = false
         )
     }
@@ -84,154 +116,23 @@ internal fun buildUiMeterModel(
         glyphMode,
         recordingLightIncluded
     ).coerceAtLeast(1)
-    val patternKind = GlyphPatternRegistry.kindOf(glyphMode)
-    val normalizedLevel = level.coerceIn(0f, 1f)
-    val matrixOnOffOnly = false
-    val usesGlyphBrightnessPreview = glyphMeterPreviewEnabled && !matrixOnOffOnly
-    val usesPartialBrightnessPreview = usesGlyphBrightnessPreview && !binaryMode
-    val symmetricSeedCount = if (segmentCount % 2 == 0) 2 else 1
-    if (
-        patternKind == jp.linkserver.glyphvisualizer.glyph.GlyphPatternKind.CENTER ||
-            patternKind == jp.linkserver.glyphvisualizer.glyph.GlyphPatternKind.MATRIX_CIRCLE
-    ) {
-        return buildSymmetricMeterModel(
-            normalizedLevel = normalizedLevel,
-            segmentCount = segmentCount,
-            seedCount = if (patternKind == jp.linkserver.glyphvisualizer.glyph.GlyphPatternKind.MATRIX_CIRCLE) {
-                1
-            } else {
-                symmetricSeedCount
-            },
-            usesBrightnessPreview = usesGlyphBrightnessPreview,
-            usesPartialBrightnessPreview = usesPartialBrightnessPreview,
-            centerDirectionReversed = glyphMeterPreviewEnabled && reverseDirection
-        )
-    }
+    val kind = GlyphPatternRegistry.kindOf(glyphMode)
+    val symmetric = kind == GlyphPatternKind.CENTER || kind == GlyphPatternKind.MATRIX_CIRCLE
+    val seedCount = if (kind == GlyphPatternKind.CENTER && segmentCount % 2 == 0) 2 else 1
+    val stepCount = if (symmetric) 1 + (segmentCount - seedCount) / 2 else segmentCount
+    val steps = level.coerceIn(0f, 1f) * stepCount
+    val fullSteps = steps.toInt().coerceIn(0, stepCount)
+    val fraction = (steps - fullSteps).coerceIn(0f, 1f)
 
-    val virtualLit = normalizedLevel * segmentCount
-    val fullLit = virtualLit.toInt().coerceIn(0, segmentCount)
-    val edgeFraction = (virtualLit - fullLit).coerceIn(0f, 1f)
-    val segmentLevels = List(segmentCount) { index ->
-        when {
-            index < fullLit -> 1f
-            index == fullLit && fullLit < segmentCount -> {
-                if (usesPartialBrightnessPreview) edgeFraction else 0f
-            }
-            else -> 0f
-        }
-    }
-    val activeSegments = if (usesGlyphBrightnessPreview) {
-        segmentLevels.count { it > 0.001f }
-    } else {
-        fullLit
-    }
     return UiMeterModel(
         segmentCount = segmentCount,
-        activeSegments = activeSegments,
-        segmentLevels = segmentLevels,
-        usesGlyphBrightnessPreview = usesGlyphBrightnessPreview
-    )
-}
-
-private fun buildSymmetricMeterModel(
-    normalizedLevel: Float,
-    segmentCount: Int,
-    seedCount: Int,
-    usesBrightnessPreview: Boolean,
-    usesPartialBrightnessPreview: Boolean,
-    centerDirectionReversed: Boolean = false
-): UiMeterModel {
-    val safeSeedCount = seedCount.coerceIn(1, segmentCount.coerceAtLeast(1))
-    val logicalStepCount = (1 + ((segmentCount - safeSeedCount).coerceAtLeast(0) / 2)).coerceAtLeast(1)
-    val virtualSteps = normalizedLevel.coerceIn(0f, 1f) * logicalStepCount
-    val fullSteps = virtualSteps.toInt().coerceIn(0, logicalStepCount)
-    val edgeFraction = (virtualSteps - fullSteps).coerceIn(0f, 1f)
-    val segmentLevels = buildSymmetricSegmentLevels(
-        segmentCount = segmentCount,
-        seedCount = safeSeedCount,
         fullSteps = fullSteps,
-        edgeFraction = edgeFraction,
-        usesPartialBrightnessPreview = usesPartialBrightnessPreview,
-        centerDirectionReversed = centerDirectionReversed
+        edgeFraction = if (!binaryMode && (!symmetric || fraction > 0.001f)) fraction else 0f,
+        usesGlyphBrightnessPreview = true,
+        usesSymmetricCenterLayout = symmetric,
+        symmetricSeedCount = seedCount,
+        centerDirectionReversed = symmetric && reverseDirection
     )
-    val activeSegments = if (usesBrightnessPreview) {
-        segmentLevels.count { it > 0.001f }
-    } else {
-        when {
-            fullSteps <= 0 -> 0
-            else -> (safeSeedCount + ((fullSteps - 1) * 2)).coerceAtMost(segmentCount)
-        }
-    }
-    return UiMeterModel(
-        segmentCount = segmentCount,
-        activeSegments = activeSegments,
-        segmentLevels = segmentLevels,
-        usesGlyphBrightnessPreview = usesBrightnessPreview,
-        usesSymmetricCenterLayout = true,
-        symmetricSeedCount = safeSeedCount,
-        centerDirectionReversed = centerDirectionReversed
-    )
-}
-
-private fun buildSymmetricSegmentLevels(
-    segmentCount: Int,
-    seedCount: Int,
-    fullSteps: Int,
-    edgeFraction: Float,
-    usesPartialBrightnessPreview: Boolean,
-    centerDirectionReversed: Boolean
-): List<Float> {
-    if (segmentCount <= 0) return emptyList()
-    if (fullSteps <= 0 && (!usesPartialBrightnessPreview || edgeFraction <= 0.001f)) {
-        return List(segmentCount) { 0f }
-    }
-
-    val levels = MutableList(segmentCount) { 0f }
-    val slots = symmetricSegmentSlots(segmentCount, seedCount, centerDirectionReversed)
-
-    for (slotIndex in 0 until fullSteps.coerceAtMost(slots.size)) {
-        slots[slotIndex].forEach { segment -> levels[segment] = 1f }
-    }
-
-    if (usesPartialBrightnessPreview && fullSteps in 0 until slots.size && edgeFraction > 0.001f) {
-        slots[fullSteps].forEach { segment -> levels[segment] = edgeFraction }
-    }
-    return levels
-}
-
-private fun symmetricSegmentSlots(
-    segmentCount: Int,
-    seedCount: Int,
-    centerDirectionReversed: Boolean
-): List<List<Int>> {
-    if (segmentCount <= 0) return emptyList()
-    val rightCenter = segmentCount / 2
-    val leftCenter = if (seedCount == 2) (rightCenter - 1).coerceAtLeast(0) else rightCenter
-    val slots = buildList {
-        add(
-            if (seedCount == 2) {
-                listOf(leftCenter, rightCenter).distinct()
-            } else {
-                listOf(rightCenter)
-            }
-        )
-        val maxPairDistance = maxOf(leftCenter, segmentCount - 1 - rightCenter)
-        for (pairIndex in 1..maxPairDistance) {
-            val slot = buildList {
-                val left = leftCenter - pairIndex
-                val right = rightCenter + pairIndex
-                if (left >= 0) add(left)
-                if (right < segmentCount) add(right)
-            }
-            if (slot.isNotEmpty()) add(slot)
-        }
-    }
-    return if (centerDirectionReversed) slots.asReversed() else slots
-}
-
-private fun logicalStepCountFor(segmentCount: Int, seedCount: Int): Int {
-    val safeSeedCount = seedCount.coerceIn(1, segmentCount.coerceAtLeast(1))
-    return (1 + ((segmentCount - safeSeedCount).coerceAtLeast(0) / 2)).coerceAtLeast(1)
 }
 
 internal fun symmetricPeakDistanceSteps(segmentCount: Int, seedCount: Int): Float {

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import jp.linkserver.glyphvisualizer.CaptureUiStore
@@ -127,6 +128,29 @@ class GlyphInspectorTrackTitleUiTest {
         compose.onNodeWithTag("inspector_freeze").performScrollTo().performClick()
         step()
         assertNotEquals(initial, pixels())
+    }
+
+    @Test fun frozenMirrorCanBeReleasedAfterResumeWithoutAnotherFrame() {
+        compose.setContent {
+            GlyphBartyTheme(dynamicColor = false) {
+                GlyphInterfaceInspectorScreen(Brush.linearGradient(listOf(Color.Black, Color.DarkGray)), false,
+                    GlyphDeviceProfile.PHONE3_MATRIX, {})
+            }
+        }
+        compose.runOnIdle {
+            GlyphPreviewFrameStore.publishMatrix(
+                GlyphDeviceProfile.PHONE3_MATRIX, GlyphDeviceProfile.PHONE3_MATRIX,
+                GlyphPatternRegistry.P3_MATRIX_ALL_BRIGHTNESS, 25, IntArray(625) { 127 }, force = true
+            )
+        }
+        val freeze = compose.onNodeWithTag("inspector_freeze")
+        freeze.performScrollTo().performClick().assertIsOn()
+        val frozen = pixels()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals(frozen, pixels())
+        freeze.performScrollTo().assertIsEnabled().assertIsOn().performClick().assertIsOff()
     }
 
     @Test fun liveVirtualUsesRealMediaSessionWithoutAudioAndCancelsOnStop() {

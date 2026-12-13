@@ -79,6 +79,72 @@ class WaveformSamplerSessionTest {
         second.close()
     }
 
+    @Test
+    fun automaticHistoryWrapsAtCapacityWithoutReadingUnusedOrOverwrittenData() {
+        var enabled = true
+        val session = WaveformSamplerSession({ enabled })
+        val buffer = FloatArray(9_100)
+        var history = FloatArray(0)
+        var offset = 0
+        for (count in listOf(8_100, 135, 37, 8_192, 17, 9_000, 7)) {
+            buffer.fill(Float.NaN)
+            for (i in 0 until count) buffer[i] = ((offset + i) % 193) / 193f
+            offset += count
+            history = (history + buffer.copyOf(count)).takeLast(8_192).toFloatArray()
+            val expected = legacyFixedDownsample(history.copyOfRange(history.size - 175, history.size), 25)
+            val actual = session.downsample(buffer, sampleCount = count)
+            assertArrayEquals(expected, actual, 0f)
+        }
+        enabled = false
+        session.downsample(buffer, sampleCount = 7)
+        enabled = true
+        assertArrayEquals(FloatArray(25), session.downsample(FloatArray(3)), 0f)
+    }
+
+    @Test
+    fun lastFourValidPeriodsAndMostRecentCrossingSurviveWraparound() {
+        var multiplier = 0f
+        val session = WaveformSamplerSession({ true }) { multiplier = it }
+        session.downsample(FloatArray(8_180))
+        val samples = FloatArray(320) { -0.25f }
+        // The 3-sample gap is not a valid period but still separates its neighbours.
+        for (index in listOf(4, 44, 74, 94, 97, 127, 167, 217)) samples[index] = 0.75f
+        val result = session.downsample(samples)
+        val estimated = (((20 + 30 + 40 + 50) / 4f) * 2.2f).toInt()
+        val length = (175f + (estimated - 175f) * 0.28f).toInt()
+        assertEquals(length / 175f, multiplier, 0f)
+        // The latest crossing at or before 320 - length is at 167.
+        assertEquals(0.75f, result.first(), 0f)
+        assertEquals(0.75f, result[8], 0f)
+        assertEquals(2, result.count { it > 0f })
+    }
+
+    @Test
+    fun firstCrossingAfterSilenceCanStraddleTwoReads() {
+        var multiplier = 0f
+        val session = WaveformSamplerSession({ true }) { multiplier = it }
+        session.downsample(FloatArray(8_192))
+        session.downsample(floatArrayOf(-0.5f))
+        val samples = FloatArray(220) { -0.5f }
+        samples[0] = 0.8f
+        samples[40] = 0.8f
+        val result = session.downsample(samples)
+        val length = (175f + (40f * 2.2f - 175f) * 0.28f).toInt()
+        assertEquals(length / 175f, multiplier, 0f)
+        assertEquals(0.8f, result.first(), 0f)
+        assertArrayEquals(FloatArray(25), session.downsample(FloatArray(9_000)), 0f)
+    }
+
+    @Test
+    fun exactSizeReturnsAnOwnedCopyWithoutAdvancingHistory() {
+        val session = WaveformSamplerSession({ true })
+        val buffer = FloatArray(200) { 0.6f }
+        val result = session.downsample(buffer, sampleCount = 25)
+        buffer.fill(0f)
+        assertArrayEquals(FloatArray(25) { 0.6f }, result, 0f)
+        assertArrayEquals(FloatArray(25), session.downsample(buffer, sampleCount = 4), 0f)
+    }
+
     private fun legacyFixedDownsample(samples: FloatArray, targetCount: Int): FloatArray {
         val displayLength = targetCount * 7
         val sourceLength = displayLength.coerceAtMost(samples.size).coerceAtLeast(1)

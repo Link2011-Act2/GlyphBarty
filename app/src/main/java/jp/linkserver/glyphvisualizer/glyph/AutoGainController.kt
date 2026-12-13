@@ -93,6 +93,8 @@ internal class AutoGainController(
     )
 
     private val samples = ArrayDeque<TimedSample>()
+    // The active prefix has the same size and values (including duplicates) as the time queue.
+    private var sortedPeaks = FloatArray(0)
     private var gain = 1f
     private var initialized = false
     private var warmupStartedAtMs = UNSET_TIME_MS
@@ -184,13 +186,24 @@ internal class AutoGainController(
     }
 
     private fun addSample(nowMs: Long, raw: Float) {
+        val size = samples.size
+        if (size == sortedPeaks.size) sortedPeaks = sortedPeaks.copyOf(maxOf(16, size * 2))
+        val found = sortedPeaks.binarySearch(raw, toIndex = size)
+        val index = if (found >= 0) found else found.inv()
+        sortedPeaks.copyInto(sortedPeaks, index + 1, index, size)
+        sortedPeaks[index] = raw
         samples.addLast(TimedSample(nowMs, raw))
-        evictExpiredSamples(nowMs)
     }
 
     private fun evictExpiredSamples(nowMs: Long) {
+        if (samples.isNotEmpty() && nowMs - samples.last.timestampMs > peakWindowMs) {
+            samples.clear()
+            return
+        }
         while (samples.isNotEmpty() && nowMs - samples.first.timestampMs > peakWindowMs) {
-            samples.removeFirst()
+            val size = samples.size
+            val index = sortedPeaks.binarySearch(samples.removeFirst().value, toIndex = size)
+            sortedPeaks.copyInto(sortedPeaks, index, index + 1, size)
         }
     }
 
@@ -202,16 +215,11 @@ internal class AutoGainController(
 
     private fun percentile95(): Float {
         if (samples.isEmpty()) return 0f
-        val sorted = FloatArray(samples.size)
-        var index = 0
-        samples.forEach { sample ->
-            sorted[index++] = sample.value
-        }
-        sorted.sort()
-        val percentileIndex = floor((sorted.lastIndex * 0.95f).toDouble())
+        val lastIndex = samples.size - 1
+        val percentileIndex = floor((lastIndex * 0.95f).toDouble())
             .toInt()
-            .coerceIn(0, sorted.lastIndex)
-        return sorted[percentileIndex]
+            .coerceIn(0, lastIndex)
+        return sortedPeaks[percentileIndex]
     }
 
     private fun safetyLimitedGain(raw: Float): Float {

@@ -16,7 +16,9 @@ internal class SpectrumAnalysisProcessor(
         samples: FloatArray,
         sampleRateHz: Int,
         performanceOptimizationsEnabled: Boolean,
-        nowMs: Long
+        nowMs: Long,
+        sampleCount: Int = samples.size,
+        sampleStride: Int = 1
     ): SpectrumAnalyzer.AnalysisResult {
         val shouldRefresh =
             !performanceOptimizationsEnabled ||
@@ -27,7 +29,9 @@ internal class SpectrumAnalysisProcessor(
         return SpectrumAnalyzer.analyzeLogBands(
             samples = samples,
             sampleRateHz = sampleRateHz,
-            bandCount = bandCount
+            bandCount = bandCount,
+            sampleCount = sampleCount,
+            sampleStride = sampleStride
         ).also {
             lastAnalysis = it
             lastAnalysisAtMs = nowMs

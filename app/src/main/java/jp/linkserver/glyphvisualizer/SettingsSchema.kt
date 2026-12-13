@@ -276,24 +276,24 @@ internal object PersistedSettingsSchema {
 internal object PersistedSettingsPreferenceCodec {
     fun read(preferences: SharedPreferences): PersistedSettings {
         val defaults = PersistedSettingsSchema.defaults()
-        val legacyNormalLatencyMs = loadLegacyLatencyForRoute(
-            preferences = preferences,
-            bluetooth = false,
-            defaultValue = defaults.defaultOutputLatencyMs
+        // getAll() copies the preferences. Share one snapshot across all numeric formats.
+        val values = preferences.all
+        val legacyNormalLatencyMs = values.loadLegacyLatencyForRoute(
+            preferences.getString(Keys.DEFAULT_OUTPUT_LATENCY_PRESET_ID, null),
+            defaults.defaultOutputLatencyMs
         )
-        val legacyBluetoothLatencyMs = loadLegacyLatencyForRoute(
-            preferences = preferences,
-            bluetooth = true,
-            defaultValue = defaults.bluetoothLatencyMs
+        val legacyBluetoothLatencyMs = values.loadLegacyLatencyForRoute(
+            preferences.getString(Keys.BLUETOOTH_LATENCY_PRESET_ID, null),
+            defaults.bluetoothLatencyMs
         )
         return PersistedSettings(
-            sensitivity = preferences.getFloatCompat(Keys.SENSITIVITY, defaults.sensitivity),
-            noiseGate = preferences.getFloatCompat(Keys.NOISE_GATE, defaults.noiseGate),
-            dynamics = preferences.getFloatCompat(Keys.DYNAMICS, defaults.dynamics),
-            outputGamma = preferences.getFloatCompat(Keys.OUTPUT_GAMMA, defaults.outputGamma),
-            toneFocus = preferences.getFloatCompat(Keys.TONE_FOCUS, defaults.toneFocus),
-            smoothing = preferences.getFloatCompat(Keys.SMOOTHING, defaults.smoothing),
-            smoothingBalance = preferences.getFloatCompat(
+            sensitivity = values.getFloatCompat(Keys.SENSITIVITY, defaults.sensitivity),
+            noiseGate = values.getFloatCompat(Keys.NOISE_GATE, defaults.noiseGate),
+            dynamics = values.getFloatCompat(Keys.DYNAMICS, defaults.dynamics),
+            outputGamma = values.getFloatCompat(Keys.OUTPUT_GAMMA, defaults.outputGamma),
+            toneFocus = values.getFloatCompat(Keys.TONE_FOCUS, defaults.toneFocus),
+            smoothing = values.getFloatCompat(Keys.SMOOTHING, defaults.smoothing),
+            smoothingBalance = values.getFloatCompat(
                 Keys.SMOOTHING_BALANCE,
                 defaults.smoothingBalance
             ),
@@ -353,20 +353,20 @@ internal object PersistedSettingsPreferenceCodec {
             visualDynamicsOverrides = decodeVisualDynamicsOverrides(
                 preferences.getString(Keys.VISUAL_DYNAMICS_OVERRIDES, null)
             ),
-            autoScaleWindowSeconds = preferences.getFloatCompat(
+            autoScaleWindowSeconds = values.getFloatCompat(
                 Keys.AUTO_SCALE_WINDOW_SECONDS,
                 defaults.autoScaleWindowSeconds
             ),
-            autoScaleOffset = preferences.getFloatCompat(
+            autoScaleOffset = values.getFloatCompat(
                 Keys.AUTO_SCALE_OFFSET,
                 defaults.autoScaleOffset
             ),
-            latencyMs = preferences.getFloatCompat(Keys.LATENCY_MS, defaults.latencyMs),
-            defaultOutputLatencyMs = preferences.getFloatCompat(
+            latencyMs = values.getFloatCompat(Keys.LATENCY_MS, defaults.latencyMs),
+            defaultOutputLatencyMs = values.getFloatCompat(
                 Keys.DEFAULT_OUTPUT_LATENCY_MS,
                 legacyNormalLatencyMs
             ),
-            bluetoothLatencyMs = preferences.getFloatCompat(
+            bluetoothLatencyMs = values.getFloatCompat(
                 Keys.BLUETOOTH_LATENCY_MS,
                 legacyBluetoothLatencyMs
             ),
@@ -571,31 +571,18 @@ internal object PersistedSettingsPreferenceCodec {
             .apply()
     }
 
-    private fun loadLegacyLatencyForRoute(
-        preferences: SharedPreferences,
-        bluetooth: Boolean,
-        defaultValue: Float
-    ): Float {
-        val presetIdKey = if (bluetooth) {
-            Keys.BLUETOOTH_LATENCY_PRESET_ID
-        } else {
-            Keys.DEFAULT_OUTPUT_LATENCY_PRESET_ID
-        }
-        val presetStorageKey = when (preferences.getString(presetIdKey, null)) {
+    private fun Map<String, *>.loadLegacyLatencyForRoute(presetId: String?, defaultValue: Float): Float {
+        val presetStorageKey = when (presetId) {
             "latency_preset_1" -> Keys.LATENCY_PRESET_1_MS
             "latency_preset_2" -> Keys.LATENCY_PRESET_2_MS
             "latency_preset_3" -> Keys.LATENCY_PRESET_3_MS
-            else -> null
+            else -> return defaultValue
         }
-        return if (presetStorageKey == null) {
-            defaultValue
-        } else {
-            preferences.getFloatCompat(presetStorageKey, defaultValue)
-        }
+        return getFloatCompat(presetStorageKey, defaultValue)
     }
 
-    private fun SharedPreferences.getFloatCompat(key: String, defaultValue: Float): Float {
-        val raw = all[key] ?: return defaultValue
+    private fun Map<String, *>.getFloatCompat(key: String, defaultValue: Float): Float {
+        val raw = this[key] ?: return defaultValue
         return when (raw) {
             is Float -> raw
             is Double -> raw.toFloat()

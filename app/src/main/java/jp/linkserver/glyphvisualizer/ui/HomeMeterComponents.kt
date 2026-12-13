@@ -813,7 +813,7 @@ internal fun CompactMeterOverlay(
 
                 for (segment in 0 until segmentCount) {
                     val left = segment * (widthPerSegment + gap)
-                    val intensity = safeMeterModel.segmentLevels.getOrElse(segment) { 0f }.coerceIn(0f, 1f)
+                    val intensity = safeMeterModel.levelAt(segment)
                     val color = if (intensity > 0.001f) {
                         activeColor.copy(alpha = 0.18f + intensity * 0.82f)
                     } else {

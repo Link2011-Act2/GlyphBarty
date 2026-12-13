@@ -126,7 +126,10 @@ object CaptureUiStore {
     @Volatile
     private var meterVisibleForPublishing: Boolean = state.meterVisibleEnabled
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val directMeterFrameListeners = mutableSetOf<(CaptureLiveFrame) -> Unit>()
+    private val directMeterListenerLock = Any()
+    // Replace the listener snapshot only when a view is attached or removed.
+    @Volatile
+    private var directMeterFrameListeners = emptyList<(CaptureLiveFrame) -> Unit>()
     private var directMeterFrameDispatchCount = 0
     private var lastDirectMeterFrameDispatchLogAtMs = 0L
 
@@ -252,8 +255,8 @@ object CaptureUiStore {
 
     fun registerDirectMeterFrameListener(listener: (CaptureLiveFrame) -> Unit) {
         val listenerCount: Int
-        synchronized(directMeterFrameListeners) {
-            directMeterFrameListeners.add(listener)
+        synchronized(directMeterListenerLock) {
+            if (listener !in directMeterFrameListeners) directMeterFrameListeners += listener
             listenerCount = directMeterFrameListeners.size
         }
         if (DEBUG_UI_VISIBILITY_LOGS) {
@@ -266,8 +269,8 @@ object CaptureUiStore {
 
     fun unregisterDirectMeterFrameListener(listener: (CaptureLiveFrame) -> Unit) {
         val listenerCount: Int
-        synchronized(directMeterFrameListeners) {
-            directMeterFrameListeners.remove(listener)
+        synchronized(directMeterListenerLock) {
+            directMeterFrameListeners -= listener
             listenerCount = directMeterFrameListeners.size
         }
         if (DEBUG_UI_VISIBILITY_LOGS) {
@@ -277,32 +280,28 @@ object CaptureUiStore {
 
     private fun publishDirectMeterFrame(frame: CaptureLiveFrame) {
         if (!shouldPublishLiveUiFrames()) return
-        val listeners = synchronized(directMeterFrameListeners) {
-            directMeterFrameListeners.toList()
-        }
+        val listeners = directMeterFrameListeners
         if (listeners.isEmpty()) return
-        directMeterFrameDispatchCount += 1
-        val now = android.os.SystemClock.uptimeMillis()
-        if (
-            DEBUG_UI_VISIBILITY_LOGS &&
-                (
-                    directMeterFrameDispatchCount == 1 ||
-                        now - lastDirectMeterFrameDispatchLogAtMs >= DIRECT_FRAME_DISPATCH_LOG_INTERVAL_MS
-                    )
-        ) {
-            lastDirectMeterFrameDispatchLogAtMs = now
-            AppLogger.i(
-                TAG,
-                "Direct meter frame dispatched: count=$directMeterFrameDispatchCount listeners=${listeners.size} uiVisible=$uiVisible"
-            )
+        if (DEBUG_UI_VISIBILITY_LOGS) {
+            directMeterFrameDispatchCount += 1
+            val now = android.os.SystemClock.uptimeMillis()
+            if (directMeterFrameDispatchCount == 1 ||
+                now - lastDirectMeterFrameDispatchLogAtMs >= DIRECT_FRAME_DISPATCH_LOG_INTERVAL_MS
+            ) {
+                lastDirectMeterFrameDispatchLogAtMs = now
+                AppLogger.i(
+                    TAG,
+                    "Direct meter frame dispatched: count=$directMeterFrameDispatchCount listeners=${listeners.size} uiVisible=$uiVisible"
+                )
+            }
         }
-        val dispatch = {
-            listeners.forEach { it(frame) }
+        fun dispatch() {
+            for (i in listeners.indices) listeners[i](frame)
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             dispatch()
         } else {
-            mainHandler.post(dispatch)
+            mainHandler.post { dispatch() }
         }
     }
 }
