@@ -470,7 +470,9 @@ class MainActivity : ComponentActivity() {
                 phone4bEmulationEnabled = uiState.phone4bEmulationEnabled,
                 debugDeviceProfileOverride = uiState.debugDeviceProfileOverride
             )
-            val visualTuningKey = GlyphVisualTuningKey(effectiveDeviceProfile, uiState.glyphMode)
+            val visualTuningKey = remember(effectiveDeviceProfile, uiState.glyphMode) {
+                GlyphVisualTuningKey(effectiveDeviceProfile, uiState.glyphMode)
+            }
             val visualTuningOverride = uiState.visualDynamicsOverrides[visualTuningKey]
             val visualDynamics = resolveGlyphVisualTuning(
                 profile = effectiveDeviceProfile,
@@ -483,21 +485,8 @@ class MainActivity : ComponentActivity() {
                 GlyphDeviceCatalog.presentationForProfile(effectiveDeviceProfile)
             }
             GlyphBartyTheme(nothingStyle = uiState.nothingStyleEnabled) {
-                GlyphVisualizerApp(
-                    openTransferRequest=transferOpen.collectAsState().value,
-                    uiState = VisualizerUiState(
-                        capture = uiState,
-                        initialSetupPending = initialSetupPending,
-                        heroTitle = effectivePresentation.heroTitle,
-                        deviceProfile = effectiveDeviceProfile,
-                        actualDeviceProfile = deviceProfile,
-                        batteryGlyphSupported =
-                            GlyphDeviceCatalog.currentBatteryIndicatorSpecOrNull() != null,
-                        visualDynamics = visualDynamics,
-                        visualDynamicsOverridden = visualTuningOverride != null,
-                        showPhone1GlyphDebugPermissionDialog = showPhone1GlyphDebugPermissionDialog
-                    ),
-                    actions = VisualizerUiActions(
+                val actions = remember(visualTuningKey) {
+                    VisualizerUiActions(
                         onInitialSetupCompleted = {
                             offerNotificationPermissionIfNeeded()
                             },
@@ -816,6 +805,22 @@ class MainActivity : ComponentActivity() {
                                 }
                         )
                     )
+                }
+                GlyphVisualizerApp(
+                    openTransferRequest = transferOpen.collectAsState().value,
+                    uiState = VisualizerUiState(
+                        capture = uiState,
+                        initialSetupPending = initialSetupPending,
+                        heroTitle = effectivePresentation.heroTitle,
+                        deviceProfile = effectiveDeviceProfile,
+                        actualDeviceProfile = deviceProfile,
+                        batteryGlyphSupported =
+                            GlyphDeviceCatalog.currentBatteryIndicatorSpecOrNull() != null,
+                        visualDynamics = visualDynamics,
+                        visualDynamicsOverridden = visualTuningOverride != null,
+                        showPhone1GlyphDebugPermissionDialog = showPhone1GlyphDebugPermissionDialog
+                    ),
+                    actions = actions
                 )
                 if (
                     showNotificationPermissionExplanationDialog &&

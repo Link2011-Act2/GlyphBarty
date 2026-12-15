@@ -1,12 +1,14 @@
 package jp.linkserver.glyphvisualizer.ui
 
 import android.view.View
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import jp.linkserver.glyphvisualizer.CaptureUiState
 import jp.linkserver.glyphvisualizer.MainActivity
@@ -23,6 +25,35 @@ class PyriteExtrasActivityTest {
 
     @Test fun nothingExtrasSurvivesRecreation() = verify(true)
     @Test fun m3eExtrasSurvivesRecreation() = verify(false)
+
+    @SdkSuppress(minSdkVersion = 34)
+    @Test fun closingDrawerKeepsExtrasAndItsHomePreview() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        SettingsPreferences.save(context, CaptureUiState(automaticUpdateCheckEnabled = false))
+        SettingsPreferences.markInitialSetupCompleted(context)
+        SettingsPreferences.markNotificationPermissionPromptShown(context)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val menu = compose.onNodeWithContentDescription(context.getString(R.string.cd_menu))
+            val drawerHome = compose.onNode(hasText(context.getString(R.string.menu_main)) and hasClickAction())
+            menu.performClick()
+            compose.onNodeWithText(context.getString(R.string.menu_extras)).performClick()
+            val extras = compose.onNode(isToggleable())
+            val width = extras.fetchSemanticsNode().boundsInRoot.width
+            menu.performClick()
+            drawerHome.assertIsDisplayed()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            drawerHome.assertDoesNotExist()
+            extras.assertIsDisplayed()
+            scenario.onActivity {
+                val dispatcher = it.onBackPressedDispatcher
+                dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 600f, 0f, BackEventCompat.EDGE_LEFT))
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(220f, 600f, .6f, BackEventCompat.EDGE_LEFT))
+            }
+            assertTrue(extras.fetchSemanticsNode().boundsInRoot.width < width)
+            scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+            assertEquals(width, extras.fetchSemanticsNode().boundsInRoot.width, 0f)
+        }
+    }
 
     private fun verify(nothing: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

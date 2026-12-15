@@ -61,7 +61,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -94,6 +96,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Warning
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -268,25 +271,18 @@ internal fun GlyphVisualizerApp(
     )
 
     val darkTheme = isSystemInDarkTheme()
-    val containerBrush = Brush.verticalGradient(
-        if (nothingStyleEnabled && darkTheme) {
-            listOf(
-                Color(0xFF000000),
-                Color(0xFF000000)
-            )
-        } else if (!darkTheme) {
-            listOf(
-                MaterialTheme.colorScheme.surface,
-                MaterialTheme.colorScheme.surface
-            )
-        } else {
-            listOf(
-                MaterialTheme.colorScheme.surface,
-                MaterialTheme.colorScheme.surfaceContainer,
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            )
+    val colors = MaterialTheme.colorScheme
+    val containerBrush = when {
+        nothingStyleEnabled && darkTheme -> remember {
+            Brush.verticalGradient(listOf(Color.Black, Color.Black))
         }
-    )
+        !darkTheme -> remember(colors.surface) {
+            Brush.verticalGradient(listOf(colors.surface, colors.surface))
+        }
+        else -> remember(colors.surface, colors.surfaceContainer, colors.surfaceContainerHigh) {
+            Brush.verticalGradient(listOf(colors.surface, colors.surfaceContainer, colors.surfaceContainerHigh))
+        }
+    }
     LaunchedEffect(isCapturing) {
         if (isCapturing) {
             startPending = false
@@ -313,15 +309,16 @@ internal fun GlyphVisualizerApp(
             }
         )
     }
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface
-    ) {
+    // Pyrite paints the surface. Keep its content color for the sibling drawer and banner.
+    CompositionLocalProvider(LocalContentColor provides contentColorFor(colors.surface)) {
         Box(modifier = Modifier.fillMaxSize()) {
             PyriteScreenTransition(
                 targetState = screen,
                 backTarget = backDestination(),
                 onBack = { backDestination()?.let { screen = it } },
+                isRoot = screen == Screen.MAIN || screen == Screen.WELCOME,
+                // A transfer notification can return to any screen except welcome and update.
+                recordingEnabled = screen != Screen.WELCOME && screen != Screen.UPDATE,
                 direction = { initial, target ->
                     if (target.ordinal > initial.ordinal) PyriteNavigationDirection.Forward
                     else PyriteNavigationDirection.Backward
@@ -679,8 +676,9 @@ internal fun GlyphVisualizerApp(
                 }
             )
 
+            val hideBanner = screen == Screen.UPDATE || screen == Screen.WELCOME || showUpdatePrompt
             jp.linkserver.goldy.compose.UpdateNotificationBanner(
-                updateState.copy(showBanner=updateState.showBanner && screen!=Screen.UPDATE && screen!=Screen.WELCOME && !showUpdatePrompt),
+                if (hideBanner && updateState.showBanner) updateState.copy(showBanner = false) else updateState,
                 {updates?.hideBanner();openUpdatePromptFrom(screen)},{updates?.hideBanner()},
                 modifier=Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal=20.dp).padding(top=72.dp),
                 strings=goldyNotificationStrings())
