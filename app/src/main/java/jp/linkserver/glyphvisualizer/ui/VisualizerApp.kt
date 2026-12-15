@@ -182,6 +182,24 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 
+internal fun Screen.backDestination(
+    settingsReturnScreen: Screen,
+    trackTitleSettingsReturnScreen: Screen,
+    updateReturnScreen: Screen,
+    experimentalMainUiEnabled: Boolean,
+    detailedHomeEnabled: Boolean
+): Screen? = when (this) {
+    Screen.MAIN, Screen.WELCOME -> null
+    Screen.UPDATE -> updateReturnScreen
+    Screen.OSS -> Screen.ABOUT
+    Screen.ABOUT, Screen.EXPERIMENTAL -> Screen.SETTINGS
+    Screen.GLYPH_INSPECTOR -> Screen.EXPERIMENTAL
+    Screen.MATRIX_TRACK_TITLE_SETTINGS -> trackTitleSettingsReturnScreen
+    Screen.SETTINGS -> settingsReturnScreen
+    Screen.LATENCY -> if (experimentalMainUiEnabled && !detailedHomeEnabled) Screen.DETAILS else Screen.MAIN
+    Screen.DETAILS, Screen.EXTRAS -> Screen.MAIN
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GlyphVisualizerApp(
@@ -244,22 +262,10 @@ internal fun GlyphVisualizerApp(
     LaunchedEffect(openTransferRequest) {
         if(openTransferRequest>0) openUpdateFrom(if(screen==Screen.WELCOME) Screen.MAIN else screen)
     }
-        BackHandler(enabled = drawerOpen || (screen != Screen.MAIN && screen != Screen.WELCOME)) {
-        when {
-            drawerOpen -> drawerOpen = false
-            screen == Screen.UPDATE -> screen = updateReturnScreen
-            screen == Screen.OSS -> screen = Screen.ABOUT
-            screen == Screen.ABOUT -> screen = Screen.SETTINGS
-            screen == Screen.GLYPH_INSPECTOR -> screen = Screen.EXPERIMENTAL
-            screen == Screen.EXPERIMENTAL -> screen = Screen.SETTINGS
-            screen == Screen.MATRIX_TRACK_TITLE_SETTINGS -> screen = trackTitleSettingsReturnScreen
-            screen == Screen.SETTINGS -> screen = settingsReturnScreen
-            screen == Screen.LATENCY && experimentalMainUiEnabled -> {
-                screen = if (detailedHomeEnabled) Screen.MAIN else Screen.DETAILS
-            }
-            else -> screen = Screen.MAIN
-        }
-    }
+    fun backDestination(): Screen? = if (drawerOpen) null else screen.backDestination(
+        settingsReturnScreen, trackTitleSettingsReturnScreen, updateReturnScreen,
+        experimentalMainUiEnabled, detailedHomeEnabled
+    )
 
     val darkTheme = isSystemInDarkTheme()
     val containerBrush = Brush.verticalGradient(
@@ -314,6 +320,8 @@ internal fun GlyphVisualizerApp(
         Box(modifier = Modifier.fillMaxSize()) {
             PyriteScreenTransition(
                 targetState = screen,
+                backTarget = backDestination(),
+                onBack = { backDestination()?.let { screen = it } },
                 direction = { initial, target ->
                     if (target.ordinal > initial.ordinal) PyriteNavigationDirection.Forward
                     else PyriteNavigationDirection.Backward
@@ -655,6 +663,7 @@ internal fun GlyphVisualizerApp(
                 }
             }
 
+            BackHandler(enabled = drawerOpen) { drawerOpen = false }
             HomeDrawerOverlay(
                 visible = drawerOpen,
                 currentScreen = screen,

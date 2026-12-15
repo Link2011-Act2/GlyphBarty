@@ -2,12 +2,14 @@ package jp.linkserver.glyphvisualizer.ui
 
 import android.util.Log
 import android.view.View
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import jp.linkserver.glyphvisualizer.CaptureUiState
 import jp.linkserver.glyphvisualizer.MainActivity
@@ -24,6 +26,36 @@ class PyriteActivityRestorationTest {
 
     @Test fun aboutScrollAndInsetsSurviveTwoActivityRecreations() = verify(true)
     @Test fun m3eAboutAndDetailsRestoreScrollAndSettings() = verify(false)
+
+    @SdkSuppress(minSdkVersion = 34)
+    @Test fun predictiveBackPreservesAboutScrollOnCancelThenReturnsToSettings() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        SettingsPreferences.save(context, CaptureUiState(automaticUpdateCheckEnabled = false))
+        SettingsPreferences.markInitialSetupCompleted(context)
+        SettingsPreferences.markNotificationPermissionPromptShown(context)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.onNodeWithContentDescription(context.getString(R.string.cd_settings)).performClick()
+            val about = compose.onNodeWithText(context.getString(R.string.settings_about_title))
+            about.performScrollTo().performClick()
+            val licenses = compose.onNodeWithText(context.getString(R.string.about_oss_open))
+            licenses.performScrollTo().assertIsDisplayed()
+            fun preview() {
+                scenario.onActivity {
+                    val dispatcher = it.onBackPressedDispatcher
+                    dispatcher.dispatchOnBackStarted(BackEventCompat(1080f, 600f, 0f, BackEventCompat.EDGE_RIGHT))
+                    dispatcher.dispatchOnBackProgressed(BackEventCompat(880f, 640f, .6f, BackEventCompat.EDGE_RIGHT))
+                }
+                compose.waitForIdle()
+            }
+            preview()
+            scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+            licenses.assertIsDisplayed()
+            preview()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            about.assertIsDisplayed()
+            licenses.assertDoesNotExist()
+        }
+    }
 
     private fun verify(nothing: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
