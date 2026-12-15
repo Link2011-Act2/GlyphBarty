@@ -93,19 +93,7 @@ dependencies {
     )
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-    val pyriteVersion = providers.gradleProperty("pyriteVersion").orNull
-    val pyriteLocal = providers.gradleProperty("pyriteLocal").map(String::toBoolean).getOrElse(pyriteVersion == null)
-    if (pyriteLocal) {
-        check(rootProject.file("../pyrite/build/repository/jp/linkserver/pyrite/0.1.0-SNAPSHOT/maven-metadata.xml").isFile) {
-            "Run :pyrite:publishReleasePublicationToPyriteLocalRepository in ../pyrite first."
-        }
-        implementation("jp.linkserver:pyrite:0.1.0-SNAPSHOT")
-    } else {
-        require(pyriteVersion != null && pyriteVersion.matches(Regex("[0-9a-f]{40}"))) {
-            "Set -PpyriteVersion=<published Pyrite commit>."
-        }
-        implementation("com.github.Link2011-Act2:Pyrite:$pyriteVersion")
-    }
+    implementation("com.github.Link2011-Act2:Pyrite:9c98d1974465e36956b5a93de246306ac0d0d4fe")
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.animation)
     implementation(files("libs/glyph-matrix-sdk-2.0.aar"))
